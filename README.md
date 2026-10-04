@@ -8,7 +8,8 @@ Team workspace for the IS 6813 capstone. The data is synthetic; see the data rep
 |---|---|
 | `deliverables/` | Group submissions. The final deliverable lives here. |
 | `team/<name>/` | Each person's working notebooks. Rex's are in `team/rex/`. |
-| `data/r/` | Clean tables as `.rds` for R, written by `team/rex/data_sanitization.qmd`. Generated, never hand-edited. |
+| `data/` | `data_sanitization.qmd` (the cleaning notebook) and `README.md` (how to use the clean tables). |
+| `data/r/` | Clean tables as `.rds` for R, written by `data/data_sanitization.qmd`. Generated, never hand-edited. |
 | `data/py/` | The same clean tables as `.parquet` for Python. Generated, never hand-edited. |
 | `reference/` | Data dictionaries, the entity relationship diagram, Q&A notes. |
 
@@ -28,7 +29,7 @@ Team workspace for the IS 6813 capstone. The data is synthetic; see the data rep
 3. Build the clean tables once, from this folder:
 
    ```bash
-   quarto render team/rex/data_sanitization.qmd
+   quarto render data/data_sanitization.qmd
    ```
 
 4. In your own notebook, load a clean table:

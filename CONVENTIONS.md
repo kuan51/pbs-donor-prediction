@@ -11,7 +11,7 @@ Current rules for this project. Edit in place when a rule changes.
 ## Data
 
 - Raw CSVs live in the sibling folder `../donor_prediction_capstone_project/tables/`. Never edit them.
-- Clean tables come only from `team/rex/data_sanitization.qmd`, which writes `data/r/<table>.rds` (R) and `data/py/<table>.parquet` (Python). The two hold the same rows and columns.
+- Clean tables come only from `data/data_sanitization.qmd`, which writes `data/r/<table>.rds` (R) and `data/py/<table>.parquet` (Python). The two hold the same rows and columns.
 - To change how a column is cleaned, change that notebook and re-render. Do not patch an `.rds` or `.parquet` by hand.
 - Every cleaning change is listed in the notebook with why and how. Removed rows are counted, never dropped silently.
 - Columns that hold one placeholder value or are 100% blank in the synthetic data are dropped. Each one is listed in the notebook's "Dropped columns to re-evaluate on real data" table.
