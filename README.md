@@ -24,6 +24,14 @@ Team workspace for the IS 6813 capstone. The data is synthetic; see the data rep
    git lfs pull
    ```
 
+   As of 2026-10-03, `tables/passport_viewing.csv` stays a 133-byte pointer after `git lfs pull`, because the data repo's `.gitattributes` still lists the file's old name. Until that is fixed there, fetch it by hand in Git Bash (not PowerShell), from inside the data repo:
+
+   ```bash
+   git cat-file -p HEAD:tables/passport_viewing.csv | git lfs smudge > tables/passport_viewing.csv
+   ```
+
+   Git then shows that one file as modified. That is expected; do not commit it.
+
 2. R packages used: `tidyverse`, `janitor`, `knitr`, `nanoparquet`. Python users need `pandas` and `pyarrow`.
 
 3. Build the clean tables once, from this folder:

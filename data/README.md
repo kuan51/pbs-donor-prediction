@@ -1,6 +1,6 @@
 # Clean data
 
-Seven typed tables built from the synthetic PBS Utah CSVs by `data_sanitization.qmd`.
+Nine typed tables built from the synthetic PBS Utah CSVs by `data_sanitization.qmd`.
 The same tables are saved twice:
 
 | Folder | Format | For |
@@ -26,7 +26,8 @@ unite_payments = pd.read_parquet("data/py/unite_payments.parquet")
 ```
 
 Table names: `officer_portfolios`, `cultivation`, `soft_credits`, `campaign_codes`,
-`constituents_w_memberships`, `unite_payments`, `team_approach_legacy_payments`.
+`constituents_w_memberships`, `unite_payments`, `team_approach_legacy_payments`,
+`campaign_members`, `passport_viewing`.
 
 ## Types
 
@@ -58,6 +59,8 @@ Table names: `officer_portfolios`, `cultivation`, `soft_credits`, `campaign_code
 | `constituents_w_memberships` | 196,167 | 22 -> 13 | State, giving group, gender, donor class, primary type to factor; age integer; three currency columns numeric; sustainer logical; 9 constant, blank or duplicate columns dropped; the 2 organization rows kept |
 | `unite_payments` | 1,722,698 | 13 -> 11 | `donor_id` renamed `constituent_id`; `credit_date` Date; tender, pledge and gift type to factor; amount numeric; `pledge_gift_status` (constant) and `payment_frequency` (repeat of `pledge_gift_type`) dropped; 1,086 zero-amount rows kept |
 | `team_approach_legacy_payments` | 1,202,857 | 44 -> 10 | `gift_kind`, `gift_type`, `state` to factor; `gift_date` Date; amount numeric; 33 constant or blank columns and `pledge_time` (copy of `gift_date`) dropped; 216,128 rows with no constituent kept with `NA`; `ta_account_id` is not unique |
+| `campaign_members` | 5,233,404 | 8 -> 5 | `responded` to logical; `responded_date`, `campaign_start_date` to Date; `campaign_name` (copy of `campaign_codes`), `response_type` (repeat of `responded`) and `indirect_response` (constant) dropped; 56,689 repeat solicitations kept; no key |
+| `passport_viewing` | 444,741 | 5 -> 5 | `fiscal_year`, `titles_viewed` to integer; `genre` to factor; `mean_percent_watched` numeric (0 to 1); one row per constituent, fiscal year and genre |
 
 ## Before you model
 
@@ -66,5 +69,8 @@ Table names: `officer_portfolios`, `cultivation`, `soft_credits`, `campaign_code
 - `age`, `sustainer_pbs_utah` and `major_donor_class_pbs_utah` are snapshots as of the extract date, not history.
 - Legacy rows with two constituents are one household gift. Do not unpivot and sum.
 - Soft credits recognise giving; they are not extra revenue.
+- `campaign_members.responded` and `responded_date` are built from that year's payments. Using them to predict giving in the same year leaks the answer.
+- `campaign_members.campaign_start_date` is always July 1. It marks the fiscal year (year + 1), not a contact date.
+- No `passport_viewing` rows for a constituent-year can mean no account, no consent, or no viewing. It is not the same as "watched nothing".
 
 Full detail, with before/after structure and the reason for every change, is in `data_sanitization.qmd`.
