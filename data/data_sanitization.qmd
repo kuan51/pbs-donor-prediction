@@ -1,0 +1,1005 @@
+---
+title: "Data Sanitization"
+subtitle: "PBS Utah synthetic donor data"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    toc-location: left
+    toc-title: "Contents"
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+## Purpose
+
+The nine source CSVs store everything as text. This notebook gives each column a
+proper type, documents every change, and saves each clean table twice:
+
+- `data/r/<table>.rds` for R: `readRDS("data/r/unite_payments.rds")`
+- `data/py/<table>.parquet` for Python: `pd.read_parquet("data/py/unite_payments.parquet")`
+
+Both files hold the same rows and columns. In the Parquet files, R factors are stored
+as text, so in Python convert them with `.astype("category")` where needed.
+
+Each table gets the same five parts:
+
+1. **Before** - shape and structure exactly as it sits in the CSV.
+2. **Changes** - what was changed, why, and how.
+3. **Code** - the code that applies the changes.
+4. **After** - shape and structure once cleaned.
+5. **Checks** - tests that stop the render if a change lost or damaged data.
+
+The source CSVs are only read, never modified.
+
+## Setup
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(janitor)
+library(knitr)
+library(nanoparquet)
+
+# Paths are relative to the project root (_quarto.yml sets execute-dir: project).
+raw_dir <- "../donor_prediction_capstone_project/tables"
+r_dir   <- "data/r"   # .rds for R
+py_dir  <- "data/py"  # .parquet for Python
+stopifnot(dir.exists(raw_dir))
+dir.create(r_dir, showWarnings = FALSE, recursive = TRUE)
+dir.create(py_dir, showWarnings = FALSE, recursive = TRUE)
+
+shape_log <- list()  # rows x cols before and after, filled in by finish()
+```
+
+## Helpers
+
+```{r}
+#| label: helpers
+# Read a CSV exactly as it is: every column as text, blank cells kept as "".
+read_raw <- function(file) {
+  path <- file.path(raw_dir, file)
+  # A Git LFS pointer is a 3-line text stub, not data. Stop rather than "clean" the stub.
+  if (startsWith(readLines(path, n = 1), "version https://git-lfs")) {
+    stop(file, " is a Git LFS pointer, not data. See Setup in README.md.")
+  }
+  read_csv(path, col_types = cols(.default = col_character()),
+           na = character(), progress = FALSE)
+}
+
+# One row per column: type, how many values are missing, how many distinct, one example.
+describe_tbl <- function(df) {
+  is_missing <- function(x) if (is.character(x)) is.na(x) | x == "" else is.na(x)
+  tibble(
+    column   = names(df),
+    type     = map_chr(df, \(x) class(x)[1]),
+    missing  = map_int(df, \(x) sum(is_missing(x))),
+    distinct = map_int(df, \(x) n_distinct(x[!is_missing(x)])),
+    example  = map_chr(df, \(x) as.character(x[!is_missing(x)][1]))
+  )
+}
+
+show_tbl <- function(df, caption) {
+  kable(describe_tbl(df), format.args = list(big.mark = ","),
+        caption = sprintf("%s: %s rows x %s columns", caption,
+                          format(nrow(df), big.mark = ","), ncol(df)))
+}
+
+# Two rules applied to every table: snake_case column names, and blank text becomes NA.
+# Without the replace, janitor splits "UofU" into "uof_u".
+standardize <- function(df) {
+  df |> clean_names(replace = c(UofU = "uofu")) |> mutate(across(everything(), \(x) na_if(x, "")))
+}
+
+# A column may only be dropped as "constant or blank" if it really holds at most one
+# distinct value. On real data, where these columns vary, this stops the render.
+check_droppable <- function(df, cols) {
+  stopifnot(map_lgl(df[cols], \(x) n_distinct(x, na.rm = TRUE) <= 1))
+}
+
+# A type conversion must not turn a real value into NA. Stops the render if it did.
+check_no_new_na <- function(before, after) {
+  common <- intersect(names(before), names(after))
+  stopifnot(identical(colSums(is.na(before[common])), colSums(is.na(after[common]))))
+}
+
+# Save the clean table for R (.rds) and Python (.parquet), and record its shape for the summary.
+finish <- function(name, raw, clean) {
+  saveRDS(clean, file.path(r_dir, paste0(name, ".rds")))
+  write_parquet(clean, file.path(py_dir, paste0(name, ".parquet")))
+  shape_log[[name]] <<- c(dim(raw), dim(clean))
+}
+```
+
+## Rules applied to every table
+
+| Rule | Why | How |
+|---|---|---|
+| Column names become `snake_case` | Four of the nine CSVs use names with spaces (`Constituent ID`), which need backticks in R. One style across all tables. | `janitor::clean_names()` |
+| Blank cells become `NA` | These CSVs mark a missing value with an empty cell. `NA` is what R's missing-value tools understand. | `na_if(x, "")` on every column |
+| Constant-placeholder and all-blank columns are dropped | The synthetic generator fills many columns with one placeholder (`"Synthetic"`, `"00"`) or leaves them empty. They carry no information, and a one-value column breaks modeling functions. Every dropped column is listed in [Dropped columns to re-evaluate on real data](#dropped-columns), because in PBS Utah's data these columns do vary. | `check_droppable()` proves it, then `select()` |
+
+## 1. officer_portfolios.csv
+
+One row per synthetic officer portfolio.
+
+### Before
+
+```{r}
+#| label: officer-portfolios-before
+officer_raw <- read_raw("officer_portfolios.csv")
+show_tbl(officer_raw, "officer_portfolios.csv as read")
+```
+
+### Changes
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `portfolio_id` | text -> factor | 8 fixed categories (`P01`-`P08`) used for grouping. | `factor()` |
+| `officer_id` | text -> factor | 8 fixed categories, one officer per portfolio. | `factor()` |
+| `capacity` | text -> integer | It is a count of donors. It is 125 in every row, but it is a real generated quantity, not a placeholder, so it is kept. | `as.integer()` |
+| `rollout_fy` | text -> integer, blank -> `NA` | A fiscal year stored as `"2023.0"`. As a number it can be compared with `cultivation.fiscal_year`. The one blank (P08) means never treated. | `as.integer()` |
+
+No rows or columns removed.
+
+### Code
+
+```{r}
+#| label: officer-portfolios-clean
+officer_std <- standardize(officer_raw)
+
+officer_portfolios <- officer_std |>
+  mutate(
+    portfolio_id = factor(portfolio_id),
+    officer_id   = factor(officer_id),
+    capacity     = as.integer(capacity),
+    rollout_fy   = as.integer(rollout_fy)
+  )
+```
+
+### After
+
+```{r}
+#| label: officer-portfolios-after
+show_tbl(officer_portfolios, "officer_portfolios cleaned")
+glimpse(officer_portfolios)
+```
+
+### Checks
+
+```{r}
+#| label: officer-portfolios-checks
+stopifnot(
+  nrow(officer_portfolios) == nrow(officer_raw),
+  !anyDuplicated(officer_portfolios$portfolio_id)
+)
+check_no_new_na(officer_std, officer_portfolios)
+finish("officer_portfolios", officer_raw, officer_portfolios)
+```
+
+## 2. cultivation.csv
+
+One row per donor per fiscal year in which the donor was selected for possible cultivation.
+
+### Before
+
+```{r}
+#| label: cultivation-before
+cultivation_raw <- read_raw("cultivation.csv")
+show_tbl(cultivation_raw, "cultivation.csv as read")
+```
+
+### Changes
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `synthetic_id` | renamed to `constituent_id`, stays text | Every value is a constituent ID. Using the same name as the constituents table means joins need no name mapping. | `rename()` |
+| `fiscal_year` | text -> integer | A year. As a number it can be compared with `officer_portfolios.rollout_fy`. | `as.integer()` |
+| `portfolio_id` | text -> factor | 8 fixed categories. Uses the same levels as `officer_portfolios.portfolio_id` so the two tables join cleanly. | `factor(levels = ...)` |
+| `selected` | text -> logical | Stored as `"True"`. It is `TRUE` in every row because this file only lists selected donors. It is a real value, not a placeholder, so it is kept: after a left join, donors with no cultivation row get `NA`, which `coalesce(selected, FALSE)` turns into "not selected". | `as.logical()` |
+| `contacted` | text -> logical | A yes/no flag stored as `"True"`/`"False"`. | `as.logical()` |
+| `holdout` | text -> logical | A yes/no flag. Always the opposite of `contacted` (checked below); kept because it matches the data dictionary and reads clearly in control-group code. | `as.logical()` |
+| `program_adopted` | text -> logical | A yes/no flag. | `as.logical()` |
+
+No rows or columns removed.
+
+### Code
+
+```{r}
+#| label: cultivation-clean
+cultivation_std <- standardize(cultivation_raw)
+
+cultivation <- cultivation_std |>
+  rename(constituent_id = synthetic_id) |>
+  mutate(
+    fiscal_year  = as.integer(fiscal_year),
+    portfolio_id = factor(portfolio_id, levels = levels(officer_portfolios$portfolio_id)),
+    across(c(selected, contacted, holdout, program_adopted), as.logical)
+  )
+```
+
+### After
+
+```{r}
+#| label: cultivation-after
+show_tbl(cultivation, "cultivation cleaned")
+glimpse(cultivation)
+```
+
+### Checks
+
+```{r}
+#| label: cultivation-checks
+stopifnot(
+  nrow(cultivation) == nrow(cultivation_raw),
+  !anyNA(cultivation$constituent_id),
+  !anyDuplicated(cultivation[c("constituent_id", "fiscal_year")]),
+  all(cultivation$selected),
+  all(cultivation$holdout == !cultivation$contacted)
+)
+check_no_new_na(cultivation_std, cultivation)
+finish("cultivation", cultivation_raw, cultivation)
+```
+
+## 3. soft_credits.csv
+
+One row per soft credit: recognition given to a constituent for a gift whose hard
+credit went to an organization (for example a donor-advised fund).
+
+### Before
+
+```{r}
+#| label: soft-credits-before
+soft_raw <- read_raw("soft_credits.csv")
+show_tbl(soft_raw, "soft_credits.csv as read")
+```
+
+### Changes
+
+Columns:
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `Credit ID` -> `credit_id` | none (text) | An identifier. Unique once duplicates are removed. | - |
+| `Designation Detail ID` -> `designation_detail_id` | none (text) | An identifier with 1,256 values. | - |
+| `Soft Credit Constituent ID` -> `constituent_id` | renamed; `"SYN-ORPHAN"` -> `NA`; stays text | Same key name as the constituents table, so joins need no name mapping. `SYN-ORPHAN` is a placeholder for "no matching constituent", which is what `NA` means. | `rename()`, `na_if()` |
+| `hard_credit_org_id` | text -> factor | 2 fixed categories. | `factor()` |
+| `hard_credit_org_type` | text -> factor | 2 fixed categories. The recognition rule filters on this. | `factor()` |
+| `credit_gift_type` | **dropped** | Constant placeholder: `"Payment"` in every row. | `select()` |
+| `credit_amount` | text -> numeric | Money. Numeric rather than integer because real data has cents. | `as.numeric()` |
+| `credit_date` | text -> Date | Enables date math and fiscal-year calculation. | `as.Date()` |
+| `credit_type` | **dropped** | Constant: `"Soft"` in every row. | `select()` |
+
+Rows:
+
+| Rule | Decision | Why |
+|---|---|---|
+| Exact duplicate rows | **Removed** (one copy kept) | The copies match their original in all 9 columns, so no value is lost. The student data dictionary says to remove exact duplicates before summing. |
+| Zero-amount rows (`credit_amount` = 0) | Kept as-is | They add nothing to a sum and stay visible. Filter `credit_amount > 0` when building the giving label. |
+| Orphan recipients (`SYN-ORPHAN`) | Rows kept, ID set to `NA` | See `constituent_id` above. |
+
+### Code
+
+```{r}
+#| label: soft-credits-clean
+soft_std <- standardize(soft_raw) |>
+  rename(constituent_id = soft_credit_constituent_id) |>
+  mutate(constituent_id = na_if(constituent_id, "SYN-ORPHAN"))
+
+soft_drop <- c("credit_gift_type", "credit_type")
+check_droppable(soft_std, soft_drop)
+
+soft_dups  <- soft_std[duplicated(soft_std), ]  # the extra copy of each duplicated row
+soft_dedup <- distinct(soft_std)
+
+soft_credits <- soft_dedup |>
+  select(-all_of(soft_drop)) |>
+  mutate(
+    across(c(hard_credit_org_id, hard_credit_org_type), factor),
+    credit_amount = as.numeric(credit_amount),
+    credit_date   = as.Date(credit_date)
+  )
+```
+
+Rows removed and values set to `NA`:
+
+```{r}
+#| label: soft-credits-removed
+soft_dups |>
+  mutate(fiscal_year = year(as.Date(credit_date)) + (month(as.Date(credit_date)) >= 7)) |>
+  count(fiscal_year, name = "duplicate_rows_removed") |>
+  kable(caption = sprintf("soft_credits: %d exact duplicate rows removed, by fiscal year (July-June)",
+                          nrow(soft_dups)))
+
+tibble(
+  rule = c("Recipient SYN-ORPHAN set to NA (rows kept)", "Zero-amount rows (kept)"),
+  rows = c(sum(soft_raw$`Soft Credit Constituent ID` == "SYN-ORPHAN"), sum(soft_credits$credit_amount == 0))
+) |> kable()
+```
+
+### After
+
+```{r}
+#| label: soft-credits-after
+show_tbl(soft_credits, "soft_credits cleaned")
+glimpse(soft_credits)
+```
+
+### Checks
+
+```{r}
+#| label: soft-credits-checks
+stopifnot(
+  nrow(soft_credits) == nrow(soft_raw) - nrow(soft_dups),
+  ncol(soft_credits) == ncol(soft_raw) - length(soft_drop),
+  !anyDuplicated(soft_credits$credit_id)
+)
+check_no_new_na(soft_dedup, soft_credits)
+finish("soft_credits", soft_raw, soft_credits)
+```
+
+## 4. campaign_codes.csv
+
+One row per marketing code. A lookup table for `unite_payments.marketing_code`.
+
+In this synthetic release 12 of the 17 columns hold a single placeholder value
+(`"Synthetic"`, `"00"`, `"True"`), one is empty and one is a copy of the key. Only
+`communication_method` varies. What is left is a three-column lookup.
+
+### Before
+
+```{r}
+#| label: campaign-codes-before
+campaign_raw <- read_raw("campaign_codes.csv")
+show_tbl(campaign_raw, "campaign_codes.csv as read")
+```
+
+### Changes
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `Marketing Code` -> `marketing_code` | none (text) | The key. Unique in every row. | - |
+| `source_category` | **dropped** | Constant placeholder `"Synthetic"`. | `select()` |
+| `campaign_name` | none (text) | Unique per code. | - |
+| `campaign_id` | **dropped** | An exact copy of `marketing_code` in every row (checked below), and the data dictionary says to ignore it. | `select()` |
+| `activity` | **dropped** | Constant placeholder `"A"`. | `select()` |
+| `activity_type` | **dropped** | Constant placeholder `"M"`. | `select()` |
+| `campaign_type` | **dropped** | Constant placeholder `"Q"`. | `select()` |
+| `initiative_year` | **dropped** | Constant placeholder `"00"`. | `select()` |
+| `initiative_month` | **dropped** | Constant placeholder `"00"`. | `select()` |
+| `effort` | **dropped** | Constant placeholder `"00"`. | `select()` |
+| `segment` | **dropped** | Constant placeholder `"000"`. | `select()` |
+| `communication_method` | text -> factor | 8 fixed categories; the only column in this table that varies. | `factor()` |
+| `communication_type` | **dropped** | Constant placeholder `"Synthetic"`. | `select()` |
+| `active` | **dropped** | Constant `"True"`. | `select()` |
+| `campaign_description` | **dropped** | Blank in every row. | `select()` |
+| `gift_type` | **dropped** | Constant placeholder `"Synthetic"`. | `select()` |
+| `solicitation` | **dropped** | Constant `"True"`. | `select()` |
+
+No rows removed. Fourteen columns removed.
+
+### Code
+
+```{r}
+#| label: campaign-codes-clean
+campaign_std <- standardize(campaign_raw)
+
+campaign_drop <- c("source_category", "activity", "activity_type", "campaign_type",
+                   "initiative_year", "initiative_month", "effort", "segment",
+                   "communication_type", "active", "campaign_description", "gift_type",
+                   "solicitation")
+check_droppable(campaign_std, campaign_drop)
+stopifnot(identical(campaign_std$campaign_id, campaign_std$marketing_code))
+
+campaign_codes <- campaign_std |>
+  select(-campaign_id, -all_of(campaign_drop)) |>
+  mutate(communication_method = factor(communication_method))
+```
+
+### After
+
+```{r}
+#| label: campaign-codes-after
+show_tbl(campaign_codes, "campaign_codes cleaned")
+glimpse(campaign_codes)
+```
+
+### Checks
+
+```{r}
+#| label: campaign-codes-checks
+stopifnot(
+  nrow(campaign_codes) == nrow(campaign_raw),
+  ncol(campaign_codes) == ncol(campaign_raw) - length(campaign_drop) - 1,
+  !anyDuplicated(campaign_codes$marketing_code)
+)
+check_no_new_na(campaign_std, campaign_codes)
+finish("campaign_codes", campaign_raw, campaign_codes)
+```
+
+## 5. constituents_w_memberships.csv
+
+One row per constituent. Three kinds of rows, told apart by the ID prefix:
+
+- `S########` - regular constituents.
+- `SYN-ND-...` - constituents in giving group `ND` with zero lifetime giving.
+- `SYN-ORG-DAF`, `SYN-ORG-SOFT` - two organizations that received hard credits. Almost
+  all of their fields are blank. They are kept because payments and soft credits join to
+  them. Exclude them with `primary_constituent_type != "Organization"`.
+
+::: {.callout-warning}
+`age`, `sustainer_pbs_utah` and `major_donor_class_pbs_utah` describe the constituent as of
+the extract date. Using them as features for earlier fiscal years leaks the future.
+:::
+
+### Before
+
+```{r}
+#| label: constituents-before
+constituents_raw <- read_raw("constituents_w_memberships.csv")
+show_tbl(constituents_raw, "constituents_w_memberships.csv as read")
+```
+
+### Changes
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `Constituent ID` -> `constituent_id` | none (text) | The key. Unique in every row. | - |
+| `spouse_constituent_id` | none (text) | An ID. Blank (91%) becomes `NA`. | - |
+| `address_city` | **dropped** | Constant placeholder `"Synthetic City"`. It is blank only for the `SYN-ND-` and organization rows (checked below), which the ID prefix already identifies. | `select()` |
+| `address_zip` | none (text) | A code, not a quantity. Text keeps any leading zero. | - |
+| `address_state` | text -> factor | 43 fixed categories. | `factor()` |
+| `age` | text -> integer | A whole-number quantity. | `as.integer()` |
+| `annual_giving_group` | text -> factor | 5 fixed codes. Unordered: the dictionary does not define their meaning or rank. | `factor()` |
+| `constituent_type` | **dropped** | An exact copy of `primary_constituent_type` in every row (checked below). | `select()` |
+| `uofu_degree_count` | **dropped** | Constant placeholder `"0.0"`. Degree fields are not modeled in this release, so the 0 is not a fact. | `select()` |
+| `uofu_degree_info` | **dropped** | Blank in every row. | `select()` |
+| `latest_uofu_degree_year` | **dropped** | Blank in every row. | `select()` |
+| `uofu_employment_status` | **dropped** | Blank in every row. | `select()` |
+| `gender` | text -> factor | 3 categories. `"Unknown"` (21%) is a recorded value, so it stays a level. | `factor()` |
+| `has_uofu_legacy_gift` | **dropped** | Constant `"False"`. University legacy fields are not modeled in this release. | `select()` |
+| `legacy_circle_member_pbs_utah` | **dropped** | Constant `"False"`. | `select()` |
+| `lifetime_uofu_fundraising` | text -> numeric | Money stored as `"3500.0"`. | `as.numeric()` |
+| `major_donor_class_pbs_utah` | text -> factor | 3 categories. Blank (99.7%) becomes `NA`, meaning not a major donor. | `factor()` |
+| `marital_status` | **dropped** | Only one value, `"Married"`, filled in exactly the rows that have a spouse ID (checked below). Use `!is.na(spouse_constituent_id)` instead. A one-level factor breaks modeling functions. | `select()` |
+| `previous_fy_uofu_cash` | text -> numeric | Money. Only 6 distinct amounts here; thousands in PBS data. | `as.numeric()` |
+| `primary_constituent_type` | text -> factor | 13 fixed categories. | `factor()` |
+| `prospect_committed_giving_amount_uofu` | text -> numeric | Money. | `as.numeric()` |
+| `sustainer_pbs_utah` | text -> logical | A yes/no flag stored as `"True"`/`"False"`. | `as.logical()` |
+
+No rows removed. Nine columns removed.
+
+### Code
+
+```{r}
+#| label: constituents-clean
+constituents_std <- standardize(constituents_raw)
+
+constituents_drop <- c("address_city", "uofu_degree_count", "uofu_degree_info",
+                       "latest_uofu_degree_year", "uofu_employment_status",
+                       "has_uofu_legacy_gift", "legacy_circle_member_pbs_utah", "marital_status")
+check_droppable(constituents_std, constituents_drop)
+
+# Prove the dropped columns hold nothing that is not already kept elsewhere.
+stopifnot(
+  identical(constituents_std$constituent_type, constituents_std$primary_constituent_type),
+  identical(is.na(constituents_std$marital_status), is.na(constituents_std$spouse_constituent_id)),
+  identical(is.na(constituents_std$address_city), str_starts(constituents_std$constituent_id, "SYN-"))
+)
+
+constituents <- constituents_std |>
+  select(-constituent_type, -all_of(constituents_drop)) |>
+  mutate(
+    across(c(address_state, annual_giving_group, gender, major_donor_class_pbs_utah,
+             primary_constituent_type), factor),
+    age = as.integer(age),
+    across(c(lifetime_uofu_fundraising, previous_fy_uofu_cash,
+             prospect_committed_giving_amount_uofu), as.numeric),
+    sustainer_pbs_utah = as.logical(sustainer_pbs_utah)
+  )
+```
+
+### After
+
+```{r}
+#| label: constituents-after
+show_tbl(constituents, "constituents cleaned")
+glimpse(constituents)
+```
+
+### Checks
+
+```{r}
+#| label: constituents-checks
+stopifnot(
+  nrow(constituents) == nrow(constituents_raw),
+  ncol(constituents) == ncol(constituents_raw) - length(constituents_drop) - 1,
+  !anyDuplicated(constituents$constituent_id),
+  all(na.omit(constituents$spouse_constituent_id) %in% constituents$constituent_id)
+)
+check_no_new_na(constituents_std, constituents)
+finish("constituents_w_memberships", constituents_raw, constituents)
+```
+
+## 6. unite_payments.csv
+
+One row per payment, fiscal year 2021 onward. Sustainers pay monthly, so one donor has
+many rows. Total to the donor-year before modeling.
+
+### Before
+
+```{r}
+#| label: unite-before
+unite_raw <- read_raw("unite_payments.csv")
+show_tbl(unite_raw, "unite_payments.csv as read")
+```
+
+### Changes
+
+Columns:
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `donor_id` | renamed to `constituent_id`; `"SYN-ORPHAN"` -> `NA`; stays text | Same key name as every other clean table. `SYN-ORPHAN` is a placeholder for "no matching constituent"; left as text it would group 33,733 payments into one fake donor. | `rename()`, `na_if()` |
+| `designation_detail_id` | none (text) | An identifier with about 30,000 values. | - |
+| `credit_date` | text -> Date | Enables date math and fiscal-year calculation. | `as.Date()` |
+| `tender_type` | text -> factor | 8 fixed categories. `"Legacy"` (43% of rows) is a synthetic value that is not one of PBS Utah's tender types. | `factor()` |
+| `payment_amount` | text -> numeric | Money. Numeric rather than integer because real data has cents. | `as.numeric()` |
+| `pledge_gift_status` | **dropped** | Constant: `"Paid"` in every row. | `select()` |
+| `pledge_gift_type` | text -> factor | 2 fixed categories: `Recurring`, `Outright`. | `factor()` |
+| `opportunity_id` | none (text) | An identifier. | - |
+| `payment_frequency` | **dropped** | Repeats `pledge_gift_type`: every `Recurring` row is `Monthly` and every `Outright` row is `Annual` (checked below). Two perfectly matched columns add nothing and cause trouble in models. | `select()` |
+| `gift_type` | text -> factor | 6 fixed categories. | `factor()` |
+| `campaign_name` | none (text) | Free text. | - |
+| `payment_id` | none (text) | The key. Unique in every row. | - |
+| `marketing_code` | `"SYN-ORPHAN"` -> `NA`; stays text | Placeholder for "no matching campaign code". Joins to `campaign_codes`. | `na_if()` |
+
+Rows:
+
+| Rule | Decision | Why |
+|---|---|---|
+| Orphan donors (`SYN-ORPHAN`) | Rows kept, ID set to `NA` | The payments are still revenue. `is.na(constituent_id)` finds them. |
+| Orphan marketing codes (`SYN-ORPHAN`) | Rows kept, code set to `NA` | The payment is real; only its campaign link is missing. |
+| Zero-amount rows (`payment_amount` = 0) | Kept as-is | They add nothing to a sum and stay visible. Filter `payment_amount > 0` when building the giving label. |
+
+No rows removed. Two columns removed.
+
+### Code
+
+```{r}
+#| label: unite-clean
+unite_std <- standardize(unite_raw) |>
+  rename(constituent_id = donor_id) |>
+  mutate(
+    constituent_id = na_if(constituent_id, "SYN-ORPHAN"),
+    marketing_code = na_if(marketing_code, "SYN-ORPHAN")
+  )
+
+check_droppable(unite_std, "pledge_gift_status")
+
+# payment_frequency repeats pledge_gift_type: the two columns pair up one-to-one.
+unite_pairs <- distinct(unite_std, pledge_gift_type, payment_frequency)
+stopifnot(
+  nrow(unite_pairs) == n_distinct(unite_std$pledge_gift_type),
+  nrow(unite_pairs) == n_distinct(unite_std$payment_frequency)
+)
+
+unite_payments <- unite_std |>
+  select(-pledge_gift_status, -payment_frequency) |>
+  mutate(
+    credit_date    = as.Date(credit_date),
+    across(c(tender_type, pledge_gift_type, gift_type), factor),
+    payment_amount = as.numeric(payment_amount)
+  )
+```
+
+Rows touched by each row rule, by fiscal year (July-June). None were removed.
+
+```{r}
+#| label: unite-rules
+unite_payments |>
+  mutate(fiscal_year = as.character(year(credit_date) + (month(credit_date) >= 7))) |>
+  group_by(fiscal_year) |>
+  summarise(
+    rows             = n(),
+    donor_set_to_na  = sum(is.na(constituent_id)),
+    code_set_to_na   = sum(is.na(marketing_code)),
+    zero_amount_kept = sum(payment_amount == 0)
+  ) |>
+  kable(format.args = list(big.mark = ","))
+```
+
+### After
+
+```{r}
+#| label: unite-after
+show_tbl(unite_payments, "unite_payments cleaned")
+glimpse(unite_payments)
+```
+
+### Checks
+
+```{r}
+#| label: unite-checks
+stopifnot(
+  nrow(unite_payments) == nrow(unite_raw),
+  ncol(unite_payments) == ncol(unite_raw) - 2,
+  !anyDuplicated(unite_payments$payment_id)
+)
+check_no_new_na(unite_std, unite_payments)
+finish("unite_payments", unite_raw, unite_payments)
+rm(unite_raw, unite_std)  # free memory before the next large table
+```
+
+## 7. team_approach_legacy_payments.csv
+
+One row per legacy payment from the old Team Approach system, fiscal years 1984-2020.
+Used to build donor history features.
+
+::: {.callout-warning}
+`constituent_id_1` and `constituent_id_2` are members of the same household (in this
+release `constituent_id_2` is always the spouse of `constituent_id_1`). If you unpivot
+these columns and then sum `payment_amount`, the same gift is counted twice.
+:::
+
+`ta_account_id` is **not** a key: the data dictionary calls it a primary key, but one ID
+covers 1 to 13 payment rows. No column in this table identifies a row on its own.
+
+### Before
+
+```{r}
+#| label: ta-before
+ta_raw <- read_raw("team_approach_legacy_payments.csv")
+show_tbl(ta_raw, "team_approach_legacy_payments.csv as read")
+```
+
+### Changes
+
+Columns:
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `ta_account_id` | none (text) | An identifier, not unique. Rows that link to no constituent start with `SYN-UNMATCHED`. | - |
+| `gift_kind` | text -> factor | 2 fixed categories: `Sustaining`, `One-Time`. | `factor()` |
+| `gift_type` | text -> factor | 6 fixed categories. | `factor()` |
+| `gift_date` | text -> Date | Enables date math and fiscal-year calculation. Same type as `unite_payments.credit_date`. | `as.Date()` |
+| `source_code` | none (text) | An identifier. | - |
+| `payment_amount` | text -> numeric | Money. Same type as `unite_payments.payment_amount`, so the two can be stacked. | `as.numeric()` |
+| `state` | text -> factor | 43 fixed categories. Uses the same levels as `constituents.address_state`. | `factor(levels = ...)` |
+| `zip` | none (text) | A code, not a quantity. | - |
+| `pledge_time` | **dropped** | An exact copy of `gift_date` in every row (checked below). | `select()` |
+| `constituent_id_1` | none (text) | An ID. Blank (18%) becomes `NA`. | - |
+| `constituent_id_2` | none (text) | An ID. Blank (99%) becomes `NA`. | - |
+| 13 constant columns: `activity_type`, `campaign`, `initiative`, `effort`, `segment`, `activity`, `program_source`, `city`, `payment_method`, `technique_trans`, `source_category`, `communication_method`, `communication_type` | **dropped** | Each holds one placeholder value in every row (`"M"`, `"Q"`, `"0000"`, `"00"`, `"000"`, `"A"`, `"SYN"`, `"Synthetic City"`, `"Synthetic"`). | `select()` |
+| 20 empty columns: `source_description`, `county`, `program`, `premium_1_code` ... `premium_6_name`, `constituent_id_3` ... `constituent_id_7` | **dropped** | Blank in every row. | `select()` |
+
+Rows:
+
+| Rule | Decision | Why |
+|---|---|---|
+| Rows that link to no constituent (`constituent_id_1` blank) | Kept; ID is `NA` | They still count in legacy revenue totals, and drop out of donor-level joins on their own. The README says such rows exist in PBS Utah's data too. |
+
+No rows removed. Thirty-four columns removed.
+
+### Code
+
+```{r}
+#| label: ta-clean
+ta_std <- standardize(ta_raw)
+
+ta_drop <- c(
+  # one placeholder value in every row
+  "activity_type", "campaign", "initiative", "effort", "segment", "activity",
+  "program_source", "city", "payment_method", "technique_trans", "source_category",
+  "communication_method", "communication_type",
+  # blank in every row
+  "source_description", "county", "program",
+  paste0("premium_", rep(1:6, each = 2), c("_code", "_name")),
+  paste0("constituent_id_", 3:7)
+)
+check_droppable(ta_std, ta_drop)
+stopifnot(identical(ta_std$pledge_time, ta_std$gift_date))
+
+team_approach_legacy_payments <- ta_std |>
+  select(-all_of(ta_drop), -pledge_time) |>
+  mutate(
+    across(c(gift_kind, gift_type), factor),
+    gift_date      = as.Date(gift_date),
+    payment_amount = as.numeric(payment_amount),
+    state          = factor(state, levels = levels(constituents$address_state))
+  )
+```
+
+How the rows link to constituents. None were removed.
+
+```{r}
+#| label: ta-rules
+team_approach_legacy_payments |>
+  summarise(
+    rows                     = n(),
+    no_constituent_kept      = sum(is.na(constituent_id_1)),
+    one_constituent          = sum(!is.na(constituent_id_1) & is.na(constituent_id_2)),
+    two_constituents_spouses = sum(!is.na(constituent_id_2))
+  ) |>
+  kable(format.args = list(big.mark = ","))
+```
+
+### After
+
+```{r}
+#| label: ta-after
+show_tbl(team_approach_legacy_payments, "team_approach_legacy_payments cleaned")
+glimpse(team_approach_legacy_payments)
+```
+
+### Checks
+
+```{r}
+#| label: ta-checks
+ta_ids <- na.omit(c(team_approach_legacy_payments$constituent_id_1,
+                    team_approach_legacy_payments$constituent_id_2))
+stopifnot(
+  nrow(team_approach_legacy_payments) == nrow(ta_raw),
+  ncol(team_approach_legacy_payments) == ncol(ta_raw) - length(ta_drop) - 1,
+  all(ta_ids %in% constituents$constituent_id),
+  # a second household member never appears without a first
+  !any(is.na(team_approach_legacy_payments$constituent_id_1) &
+       !is.na(team_approach_legacy_payments$constituent_id_2))
+)
+check_no_new_na(ta_std, team_approach_legacy_payments)
+finish("team_approach_legacy_payments", ta_raw, team_approach_legacy_payments)
+rm(ta_raw, ta_std)
+```
+
+## 8. campaign_members.csv
+
+One row per solicitation, fiscal years 2021-2026: a constituent who was assigned to a
+campaign, whether or not they gave. There is no key. Added to the data repo on
+2026-10-02.
+
+::: {.callout-warning}
+`responded` and `responded_date` are built from the outcome: `responded` is `TRUE`
+exactly when the constituent made a payment on the same marketing code in the same
+fiscal year, and `responded_date` is the date of the first such payment. Using them to
+predict giving in that same year leaks the answer. Use earlier years only.
+:::
+
+### Before
+
+```{r}
+#| label: members-before
+members_raw <- read_raw("campaign_members.csv")
+show_tbl(members_raw, "campaign_members.csv as read")
+```
+
+### Changes
+
+Columns:
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `constituent_id` | none (text) | An ID. Already named `constituent_id`. Every value exists in `constituents`. | - |
+| `marketing_code` | none (text) | An identifier. Every value exists in `campaign_codes`. | - |
+| `campaign_name` | **dropped** | The same name `campaign_codes` holds for that `marketing_code`, on every row (checked below). Join to `campaign_codes` when the name is needed. | `select()` |
+| `responded` | text -> logical | A yes/no flag stored as `"True"`/`"False"`. | `== "True"` |
+| `response_type` | **dropped** | `"Payment"` on every response and blank otherwise, so it repeats `responded` (checked below). | `select()` |
+| `indirect_response` | **dropped** | Constant: `"False"` in every row. | `select()` |
+| `responded_date` | text -> Date | Date of the first payment that counted as the response. `NA` means no response. | `as.Date()` |
+| `campaign_start_date` | text -> Date | Always July 1: the first day of the solicitation's fiscal year. It marks the fiscal year; it is not the day the constituent was contacted. | `as.Date()` |
+
+Rows:
+
+| Rule | Decision | Why |
+|---|---|---|
+| Exact duplicate rows (56,689, all non-responses) | Kept | The data dictionary says a constituent can be solicited more than once on the same code in the same year. Each row is one solicitation, so removing copies would lose how many times someone was asked. |
+
+No rows removed. Three columns removed.
+
+### Code
+
+```{r}
+#| label: members-clean
+members_std <- standardize(members_raw)
+
+check_droppable(members_std, c("indirect_response", "response_type"))
+stopifnot(
+  # response_type is filled exactly where responded is True
+  identical(!is.na(members_std$response_type), members_std$responded == "True"),
+  # campaign_name is the name campaign_codes already holds for that marketing_code
+  identical(members_std$campaign_name,
+            campaign_codes$campaign_name[match(members_std$marketing_code,
+                                               campaign_codes$marketing_code)])
+)
+
+campaign_members <- members_std |>
+  select(-campaign_name, -response_type, -indirect_response) |>
+  mutate(
+    responded = responded == "True",
+    across(c(responded_date, campaign_start_date), as.Date)
+  )
+```
+
+Solicitations by fiscal year (July-June). None were removed.
+
+```{r}
+#| label: members-rules
+campaign_members |>
+  mutate(fiscal_year = as.character(year(campaign_start_date) + 1)) |>
+  group_by(fiscal_year) |>
+  summarise(
+    rows             = n(),
+    responded        = sum(responded),
+    repeat_rows_kept = n() - n_distinct(constituent_id, marketing_code, responded, responded_date)
+  ) |>
+  kable(format.args = list(big.mark = ","))
+```
+
+### After
+
+```{r}
+#| label: members-after
+show_tbl(campaign_members, "campaign_members cleaned")
+glimpse(campaign_members)
+```
+
+### Checks
+
+```{r}
+#| label: members-checks
+stopifnot(
+  nrow(campaign_members) == nrow(members_raw),
+  ncol(campaign_members) == ncol(members_raw) - 3,
+  all(campaign_members$constituent_id %in% constituents$constituent_id),
+  all(campaign_members$marketing_code %in% campaign_codes$marketing_code),
+  # every response has a date, every non-response has none
+  identical(campaign_members$responded, !is.na(campaign_members$responded_date))
+)
+check_no_new_na(members_std, campaign_members)
+finish("campaign_members", members_raw, campaign_members)
+rm(members_raw, members_std)
+```
+
+## 9. passport_viewing.csv
+
+One row per constituent, fiscal year and genre, for years in which the constituent
+watched something on PBS Passport. Added to the data repo on 2026-10-02 (the data
+dictionary still calls it `passport_engagement_by_genre.csv`).
+
+::: {.callout-warning}
+A constituent-year with no rows can mean no linked Passport account, no consent to share
+viewing, or no viewing. The table cannot tell these apart, so "no rows" is not the same
+as "watched nothing".
+:::
+
+### Before
+
+```{r}
+#| label: passport-before
+passport_raw <- read_raw("passport_viewing.csv")
+show_tbl(passport_raw, "passport_viewing.csv as read")
+```
+
+### Changes
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `constituent_id` | none (text) | An ID. Every value exists in `constituents`. | - |
+| `fiscal_year` | text -> integer | A year. Same type as `cultivation.fiscal_year`. | `as.integer()` |
+| `genre` | text -> factor | 10 fixed categories. Uncommon genres are already grouped as `Other`. | `factor()` |
+| `titles_viewed` | text -> integer | A count of distinct titles, 1 to 111. | `as.integer()` |
+| `mean_percent_watched` | text -> numeric | A share from 0 to 1 (not 0 to 100). | `as.numeric()` |
+
+No rows or columns removed.
+
+### Code
+
+```{r}
+#| label: passport-clean
+passport_std <- standardize(passport_raw)
+
+passport_viewing <- passport_std |>
+  mutate(
+    across(c(fiscal_year, titles_viewed), as.integer),
+    genre                = factor(genre),
+    mean_percent_watched = as.numeric(mean_percent_watched)
+  )
+```
+
+### After
+
+```{r}
+#| label: passport-after
+show_tbl(passport_viewing, "passport_viewing cleaned")
+glimpse(passport_viewing)
+```
+
+### Checks
+
+```{r}
+#| label: passport-checks
+stopifnot(
+  dim(passport_viewing) == dim(passport_raw),
+  !anyDuplicated(passport_viewing[c("constituent_id", "fiscal_year", "genre")]),
+  all(passport_viewing$constituent_id %in% constituents$constituent_id),
+  between(passport_viewing$mean_percent_watched, 0, 1)
+)
+check_no_new_na(passport_std, passport_viewing)
+finish("passport_viewing", passport_raw, passport_viewing)
+```
+
+## Dropped columns to re-evaluate on real data {#dropped-columns}
+
+Every column below was dropped because it is a constant placeholder, empty, or a copy
+of another column **in the synthetic release**. In PBS Utah's data these columns hold
+real, varying values. Before this pipeline is run on real data, revisit each one: the
+`check_droppable()` and `identical()` checks will stop the render on real data rather
+than drop a column that varies.
+
+The "In PBS Utah's data" column comes from the PBS Utah data dictionaries and an earlier
+PBS export. The data repo's README (2026-10-03) warns that the synthetic tables, columns
+and keys do not necessarily match PBS Utah's actual schema, so treat that column as a
+guide, not a promise.
+
+| Table | Column | Value in synthetic release | In PBS Utah's data |
+|---|---|---|---|
+| soft_credits | `credit_gift_type` | `"Payment"` | Outright Gift, Payment, Matching Gift |
+| soft_credits | `credit_type` | `"Soft"` | `"Soft"` for all rows (constant there too) |
+| campaign_codes | `campaign_id` | copy of `marketing_code` | A separate system ID; dictionary says "Ignore" |
+| campaign_codes | `source_category` | `"Synthetic"` | 34 categories (e.g. Acquisition Mail, Lapsed Mail) |
+| campaign_codes | `activity` | `"A"` | A Annual, G Matching Gifts, P Legacy Giving, U Underwriting |
+| campaign_codes | `activity_type` | `"M"` | M Membership, D Major Gift, I Mid Level, O On-Air, T Sustainers, F Foundation/Grant, B Business/Sponsorship |
+| campaign_codes | `campaign_type` | `"Q"` | 15 types (Q New/Acquisition, L Lapsed, A Add Gift, R Renewal, U Upgrade, ...) |
+| campaign_codes | `initiative_year` | `"00"` | Year of the campaign, 33 values |
+| campaign_codes | `initiative_month` | `"00"` | 12 months plus "00 - None" for fiscal-year codes |
+| campaign_codes | `effort` | `"00"` | 72 two-digit labels (10, 11, 20, 01, 99); meaning depends on campaign type |
+| campaign_codes | `segment` | `"000"` | About 500 three-digit donor-segment labels |
+| campaign_codes | `communication_type` | `"Synthetic"` | 17 types (Direct Mail, Email, Giving Day, ...) |
+| campaign_codes | `active` | `"True"` | Yes/no: whether the campaign happened |
+| campaign_codes | `campaign_description` | blank | Text, usually the same as the campaign name |
+| campaign_codes | `gift_type` | `"Synthetic"` | 10 values (Renewal, New, Lapsed/Rejoin, Additional Gift, Upgrade, ...) |
+| campaign_codes | `solicitation` | `"True"` | Yes/no: whether the campaign was a solicitation |
+| constituents | `address_city` | `"Synthetic City"` or blank | Thousands of cities |
+| constituents | `constituent_type` | copy of `primary_constituent_type` | `;`-separated list of every type a constituent has |
+| constituents | `uofu_degree_count` | `0` | 0-7 |
+| constituents | `uofu_degree_info` | blank | Free text per degree: department, degree, year, school; about 10% filled |
+| constituents | `latest_uofu_degree_year` | blank | Year; about 10% filled |
+| constituents | `uofu_employment_status` | blank | Current, Former, Retired, Emeritus, Unconfirmed; about 7% filled |
+| constituents | `has_uofu_legacy_gift` | `"False"` | Yes/no; rare yes |
+| constituents | `legacy_circle_member_pbs_utah` | `"False"` | Yes/no; rare yes |
+| constituents | `marital_status` | `"Married"` or blank (same as "has a spouse ID") | Married, Widowed, Divorced |
+| unite_payments | `pledge_gift_status` | `"Paid"` | Terminated, Active, Paid, Funded, Terminated Early, Adjusted |
+| unite_payments | `payment_frequency` | `Monthly`/`Annual`, a repeat of `pledge_gift_type` | Monthly, Bi-Weekly, Weekly, Quarterly, Annual; about 7% blank; not a repeat of `pledge_gift_type` |
+| team_approach | `pledge_time` | copy of `gift_date` | Date and time of the donation; mostly blank |
+| team_approach | `activity` | `"A"` | Character 1 of the source code; `"A"` there too |
+| team_approach | `activity_type` | `"M"` | Character 2 of the source code: M, O, D, T, I, R |
+| team_approach | `campaign` | `"Q"` | Character 3 of the source code: 10 letters (G, P, A, Q, L, R, U, E, V, C) |
+| team_approach | `initiative` | `"0000"` | Characters 4-7 of the source code (year and month); hundreds of values |
+| team_approach | `effort` | `"00"` | Characters 8-9 of the source code; dozens of values |
+| team_approach | `segment` | `"000"` | Characters 10-12 of the source code; hundreds of values |
+| team_approach | `program_source` | `"SYN"` | KUED, PBS, EPS, OTHER, NETA, APT, BBC |
+| team_approach | `city` | `"Synthetic City"` | Thousands of cities |
+| team_approach | `payment_method` | `"Synthetic"` | Charge Card, Check, EFT, Payroll Deduct, Cash, Money Order, Stock, In-Kind |
+| team_approach | `technique_trans` | `"Synthetic"` | 19 values: how the donation reached PBS Utah |
+| team_approach | `source_category` | `"Synthetic"` | 29 values |
+| team_approach | `communication_method` | `"Synthetic"` | Miscellaneous, Digital, Mail, Phone, In-Person, Email |
+| team_approach | `communication_type` | `"Synthetic"` | 10 values (White Mail, Direct Mail, Live/On-Air Media, ...) |
+| team_approach | `source_description` | blank | Name of the source code; thousands of values |
+| team_approach | `county` | blank | County of the constituent; hundreds of values |
+| team_approach | `program` | blank | TV program tied to the donation, if any |
+| team_approach | `premium_1_code` ... `premium_6_name` (12 columns) | blank | Thank-you gift codes and names, up to 6 per payment |
+| team_approach | `constituent_id_3` ... `constituent_id_7` (5 columns) | blank | Further household members matched to the payment |
+| campaign_members | `campaign_name` | copy of `campaign_codes.campaign_name` | Name of the campaign; dictionary says it is also in `campaign_codes` |
+| campaign_members | `response_type` | `"Payment"` or blank (same as `responded`) | A response classification; values not documented; dictionary says "likely not useful" |
+| campaign_members | `indirect_response` | `"False"` | Yes/no: the constituent self-selected into the campaign instead of being solicited; often yes for general fiscal-year campaigns |
+
+## Summary
+
+```{r}
+#| label: summary
+shape_log |>
+  map(\(d) tibble(rows_before = d[1], cols_before = d[2], rows_after = d[3], cols_after = d[4])) |>
+  list_rbind(names_to = "table") |>
+  kable(format.args = list(big.mark = ","), caption = "Shape of each table before and after cleaning")
+```
