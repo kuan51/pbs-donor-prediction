@@ -1,0 +1,1517 @@
+---
+title: "PBS Utah Donor Prediction: Exploratory Data Analysis"
+author: "Ian Christiansen"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: false
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+```{r}
+#| label: setup
+#| include: false
+
+library(tidyverse)
+library(janitor)
+library(skimr)
+library(scales)
+
+options(
+  dplyr.summarise.inform = FALSE,
+  scipen = 999
+)
+```
+
+# Introduction and Problem Framing
+
+## Business Problem
+PBS Utah wants to better understand donor giving behavior and identify donors who may have the potential to increase their level of giving. This includes examining patterns across different giving amounts, donor characteristics, and past giving behavior to understand what may distinguish lower-level donors from higher-level donors. A primary focus of the project is identifying donors who may reach at least $1,200 in giving during a fiscal year, while the exploratory analysis will also look more broadly at giving patterns and donor segments that may be useful for fundraising and cultivation efforts.
+
+## Analytic Problem
+The analytic goal is to explore the available donor data and identify patterns that may help explain differences in annual giving behavior. I will examine past giving activity, donor characteristics, engagement information, and other available variables to see which factors appear to be associated with higher levels of giving. A primary objective is to identify characteristics that may help distinguish donors who reach the $1,200 annual giving threshold, while also exploring broader giving patterns that could be useful for understanding and segmenting donors.
+
+## Target Variable and Unit of Analysis
+The primary target for this project is whether a donor gives at least $1,200 during a fiscal year. Since a donor can make multiple payments throughout the year, those payments need to be combined before determining whether the donor reached the $1,200 threshold. The EDA will also look more broadly at annual giving amounts and different donor giving levels to better understand how giving behavior varies across the donor population. The unit of analysis is the donor-year, meaning each observation represents one donor during one fiscal year. PBS Utah's fiscal year ends on June 30. When calculating annual giving, I will also need to account for the recognition-credit rules in the data so gifts are counted correctly and are not accidentally double-counted.
+
+# Guiding Questions
+The EDA will focus on the following questions:
+
+1. How is annual donor giving distributed across the population, and how many donor-years reach the $1,200 threshold?
+
+2. How do past giving amount, giving frequency, and recency differ between donors who do and do not reach higher annual giving levels?
+
+3. Are there meaningful differences in giving behavior across donor characteristics and membership-related variables?
+
+4. How does historical giving from the legacy Team Approach data relate to more recent donor behavior?
+
+5. Do marketing campaigns or giving channels appear to be associated with different levels of annual giving?
+
+6. What patterns are present among donors selected for cultivation, contacted donors, and holdout donors?
+
+7. Are there missing values, duplicate records, unusual values, or other data-quality issues that could affect the analysis?
+
+8. Which variables appear most useful for explaining or eventually predicting whether a donor reaches the $1,200 threshold?
+
+# Data Overview
+
+## Data Sources
+```{r}
+#| label: data-file-inventory
+
+table_path <- "donor_prediction_capstone_project/tables"
+
+data_files <- list.files(
+  path = table_path,
+  pattern = "\\.csv$",
+  full.names = TRUE
+)
+
+file_inventory <- tibble(
+  file = basename(data_files),
+  size_mb = round(file.info(data_files)$size / 1024^2, 2)
+)
+
+knitr::kable(
+  file_inventory,
+  col.names = c("Dataset", "File Size (MB)")
+)
+```
+The available data consists of seven CSV files covering constituent information, recent and historical payments, marketing campaigns, soft credits, cultivation activity, and officer portfolios. The two payment datasets are substantially larger than the other files, which reflects the fact that donors can have many individual payment records over time. Because the main analysis is focused on annual donor behavior, these transaction-level records will eventually need to be summarized to the donor-year level.
+
+## Dataset Structure
+```{r}
+#| label: dataset-row-counts
+
+# Count the number of lines in each CSV without loading the full files into R
+row_counts <- tibble(
+  file = basename(data_files),
+  rows = purrr::map_dbl(data_files, ~ {
+    line_count <- system2("wc", c("-l", .x), stdout = TRUE)
+    as.numeric(str_extract(str_trim(line_count), "^\\d+")) - 1
+  })
+)
+
+# Display the number of data rows in each dataset
+knitr::kable(
+  row_counts,
+  col.names = c("Dataset", "Number of Rows"),
+  format.args = list(big.mark = ",")
+)
+```
+The payment tables contain by far the most records, with more than one million rows in both the recent Unite data and the historical Team Approach data. This makes sense because one donor can have many individual payments over time. The constituent table contains about 196,000 records, while the cultivation, campaign, soft-credit, and officer portfolio tables are much smaller. These differences in row counts show that the datasets operate at different levels of detail and will need to be joined and summarized carefully before building a donor-year level analysis.
+
+
+## Variable Definitions
+```{r}
+#| label: variable-inventory
+
+# Read only the column names from each dataset without loading all of the rows
+variable_inventory <- purrr::map_dfr(data_files, function(file_path) {
+  
+  column_names <- names(
+    readr::read_csv(
+      file_path,
+      n_max = 0,
+      show_col_types = FALSE
+    )
+  )
+  
+  tibble(
+    dataset = basename(file_path),
+    number_of_variables = length(column_names),
+    variables = paste(column_names, collapse = ", ")
+  )
+})
+
+# Display the number and names of variables available in each dataset
+knitr::kable(
+  variable_inventory,
+  col.names = c("Dataset", "Number of Variables", "Variables")
+)
+```
+The datasets contain a wide range of information that could be useful for the EDA. The constituent file contains donor-level characteristics such as age, gender, membership status, and current giving-related attributes. The Unite and Team Approach files contain payment and historical giving information, while the campaign file adds marketing context. The remaining files provide information about soft credits, cultivation activity, and officer portfolios. Because these variables come from datasets with different units of analysis, I will need to be careful about how they are combined before using them in a donor-year analysis.
+
+# Data Quality Assessment
+```{r}
+#| label: load-constituent-data
+
+# Load the main constituent file and clean the column names for easier use in R
+constituents <- readr::read_csv(
+  "donor_prediction_capstone_project/tables/constituents_w_memberships.csv",
+  show_col_types = FALSE
+) |>
+  janitor::clean_names()
+
+# Check the size, column names, and variable types
+dplyr::glimpse(constituents)
+```
+The constituent dataset contains 196,167 records and 22 variables. It includes demographic information, membership-related fields, giving-related attributes, and several current donor status variables. A first look also shows that some fields contain substantial missing values, especially university-related and household information. These missing values will need to be examined more closely before deciding whether they should be kept, removed, or treated as unavailable information.
+
+## Missing Data
+```{r}
+#| label: constituent-missing-data
+
+# Count missing values in each variable in the constituent dataset
+missing_summary <- constituents |>
+  summarise(
+    across(everything(), ~ sum(is.na(.)))
+  ) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "missing_count"
+  ) |>
+  mutate(
+    missing_percent = round(
+      missing_count / nrow(constituents) * 100,
+      2
+    )
+  ) |>
+  arrange(desc(missing_percent))
+
+# Display the amount and percentage of missing data for each variable
+knitr::kable(
+  missing_summary,
+  col.names = c("Variable", "Missing Values", "Missing Percent"),
+  format.args = list(big.mark = ",")
+)
+```
+Missingness varies considerably across the constituent variables. The university degree information, latest degree year, and employment status fields are completely missing. According to the synthetic data documentation, these fields were not modeled in this release, so their missing values are expected and they will not be used in the analysis. The `major_donor_class_pbs_utah` field is also almost entirely missing and represents a current snapshot rather than a historical measure, so I will avoid using it as a historical predictor. Spouse and marital-status information is missing for more than 90% of constituents. These values will be treated as unavailable rather than assuming that a missing value represents a specific household status. Address city is missing for about one-quarter of the records and may be retained with missingness treated explicitly if it becomes useful later in the analysis. Most other constituent variables are nearly complete and should require little missing-data treatment.
+
+## Duplicates
+```{r}
+#| label: constituent-duplicates
+
+# Count exact duplicate rows in the constituent dataset
+duplicate_rows <- constituents |>
+  duplicated() |>
+  sum()
+
+# Check whether any constituent IDs appear more than once
+duplicate_ids <- constituents |>
+  count(constituent_id) |>
+  filter(n > 1)
+
+# Display the duplicate counts
+tibble(
+  check = c(
+    "Exact duplicate rows",
+    "Constituent IDs appearing more than once"
+  ),
+  count = c(
+    duplicate_rows,
+    nrow(duplicate_ids)
+  )
+) |>
+  knitr::kable(
+    col.names = c("Duplicate Check", "Count")
+  )
+```
+No exact duplicate rows were found in the constituent dataset, and each constituent ID appears only once. This supports the data dictionary's description of the file as having one row per constituent. No duplicate-removal step is needed for this table at this point.
+
+## Invalid or Anomalous Values
+```{r}
+#| label: constituent-numeric-ranges
+
+# Summarize the numeric variables to look for unusual or impossible values
+numeric_summary <- constituents |>
+  select(where(is.numeric)) |>
+  summarise(
+    across(
+      everything(),
+      list(
+        min = ~ min(.x, na.rm = TRUE),
+        median = ~ median(.x, na.rm = TRUE),
+        max = ~ max(.x, na.rm = TRUE)
+      )
+    )
+  ) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = c("variable", ".value"),
+    names_pattern = "^(.*)_(min|median|max)$"
+  )
+
+# Display the ranges for each numeric variable
+knitr::kable(
+  numeric_summary,
+  col.names = c("Variable", "Minimum", "Median", "Maximum"),
+  format.args = list(big.mark = ",")
+)
+```
+The numeric ranges do not show any obvious impossible values. Age ranges from 25 to 95, and the giving-related variables are all nonnegative. Although `address_zip` is stored as a numeric variable, it represents a geographic identifier rather than a quantity and should be treated as categorical information if it is used later. The university degree count is zero throughout the dataset, which is consistent with the documentation stating that university degree information was not modeled in the synthetic release. At this stage, I do not see any numeric values that need to be removed solely because they fall outside a reasonable range.
+
+## Data Consistency
+```{r}
+#| label: constituent-categorical-summary
+
+# Summarize the categorical fields to check for inconsistent or unexpected values
+categorical_summary <- constituents |>
+  select(where(~ is.character(.x) || is.logical(.x))) |>
+  summarise(
+    across(
+      everything(),
+      ~ n_distinct(.x, na.rm = TRUE)
+    )
+  ) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "unique_values"
+  ) |>
+  arrange(desc(unique_values))
+
+# Display the number of distinct values in each categorical variable
+knitr::kable(
+  categorical_summary,
+  col.names = c("Variable", "Number of Distinct Values")
+)
+```
+
+```{r}
+#| label: key-categorical-values
+
+# Select several important categorical variables and convert them to text
+# so they can be summarized together
+key_categories <- constituents |>
+  select(
+    annual_giving_group,
+    gender,
+    constituent_type,
+    primary_constituent_type,
+    marital_status,
+    has_uof_u_legacy_gift,
+    legacy_circle_member_pbs_utah
+  ) |>
+  mutate(
+    across(everything(), as.character)
+  ) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "value"
+  ) |>
+  count(variable, value, sort = TRUE)
+
+# Display the category counts
+knitr::kable(
+  key_categories,
+  col.names = c("Variable", "Value", "Count"),
+  format.args = list(big.mark = ",")
+)
+```
+Several categorical variables have very little usable variation. The `has_uof_u_legacy_gift` and `legacy_circle_member_pbs_utah` fields are FALSE for nearly every constituent, so they are unlikely to provide useful information for this synthetic analysis. Marital status is also limited because the only observed non-missing category is "Married," while most records are missing. I will therefore avoid interpreting missing marital status as a separate relationship status. The annual giving group variable contains five categories, but the distribution is highly uneven, with most constituents falling into the `ND` group. The constituent-type variables contain a wider range of categories and may be more useful for later comparisons. At this stage, I do not see evidence of inconsistent spelling or duplicated category labels, although some variables have too little variation to be useful.
+
+
+# Exploratory Analysis
+
+## Target Variable
+```{r}
+#| label: load-unite-payments
+
+# Load the recent Unite payment history and clean the column names
+unite_payments <- readr::read_csv(
+  "donor_prediction_capstone_project/tables/unite_payments.csv",
+  show_col_types = FALSE
+) |>
+  janitor::clean_names()
+
+# Check the size, column names, and variable types
+dplyr::glimpse(unite_payments)
+```
+The Unite payment dataset contains 1,722,698 individual payment records and 13 variables. Each row represents a payment rather than a donor, so donors can appear many times throughout the dataset. The most important fields for constructing annual giving are `donor_id`, `credit_date`, and `payment_amount`. The dataset also includes information about payment frequency, gift type, campaign, and marketing code that may be useful later when exploring differences in donor behavior.
+
+```{r}
+#| label: unite-target-fields-check
+
+# Check missing values and basic ranges for the fields needed to build annual giving
+target_field_check <- tibble(
+  field = c("donor_id", "credit_date", "payment_amount"),
+  missing_values = c(
+    sum(is.na(unite_payments$donor_id)),
+    sum(is.na(unite_payments$credit_date)),
+    sum(is.na(unite_payments$payment_amount))
+  ),
+  distinct_values = c(
+    n_distinct(unite_payments$donor_id, na.rm = TRUE),
+    n_distinct(unite_payments$credit_date, na.rm = TRUE),
+    n_distinct(unite_payments$payment_amount, na.rm = TRUE)
+  )
+)
+
+# Display the results
+knitr::kable(
+  target_field_check,
+  col.names = c("Field", "Missing Values", "Distinct Values"),
+  format.args = list(big.mark = ",")
+)
+```
+The three fields needed to construct annual giving are complete, with no missing donor IDs, payment dates, or payment amounts. The Unite data contains 71,643 distinct donors, showing that each donor has multiple payment records on average. This supports the need to aggregate the payment-level data before evaluating annual giving at the donor-year level.
+
+```{r}
+#| label: load-soft-credits
+
+# Load the soft-credit records used for recognition giving
+soft_credits <- readr::read_csv(
+  "donor_prediction_capstone_project/tables/soft_credits.csv",
+  show_col_types = FALSE
+) |>
+  janitor::clean_names()
+
+# Check the size, column names, and variable types
+dplyr::glimpse(soft_credits)
+```
+
+```{r}
+#| label: soft-credit-duplicates
+
+# Count exact duplicate rows in the soft-credit data
+soft_credit_duplicate_rows <- soft_credits |>
+  duplicated() |>
+  sum()
+
+# Compare the number of rows before and after removing exact duplicates
+soft_credit_duplicate_check <- tibble(
+  measure = c(
+    "Original soft-credit rows",
+    "Exact duplicate rows",
+    "Rows after removing exact duplicates"
+  ),
+  count = c(
+    nrow(soft_credits),
+    soft_credit_duplicate_rows,
+    nrow(distinct(soft_credits))
+  )
+)
+
+# Display the duplicate check
+knitr::kable(
+  soft_credit_duplicate_check,
+  col.names = c("Measure", "Count"),
+  format.args = list(big.mark = ",")
+)
+```
+The soft-credit table contains 79 exact duplicate rows. Because the documentation specifically says exact duplicates should be removed before summing recognition credit, these duplicate records will be excluded before annual donor giving is calculated. After removing them, 4,066 unique soft-credit records remain.
+
+```{r}
+#| label: constituent-type-check
+
+# Review the constituent-type categories before deciding which payment records count
+constituent_type_check <- constituents |>
+  count(primary_constituent_type, sort = TRUE)
+
+# Display the constituent types and their frequencies
+knitr::kable(
+  constituent_type_check,
+  col.names = c("Primary Constituent Type", "Count"),
+  format.args = list(big.mark = ",")
+)
+```
+
+```{r}
+#| label: inspect-nonstandard-constituent-types
+
+# Look more closely at records labeled Organization or Other
+nonstandard_constituents <- constituents |>
+  filter(primary_constituent_type %in% c("Organization", "Other")) |>
+  select(
+    constituent_id,
+    primary_constituent_type,
+    constituent_type,
+    gender,
+    annual_giving_group,
+    sustainer_pbs_utah
+  )
+
+# Display these records before deciding how they should be treated
+knitr::kable(
+  nonstandard_constituents,
+  col.names = c(
+    "Constituent ID",
+    "Primary Type",
+    "Constituent Type",
+    "Gender",
+    "Annual Giving Group",
+    "Sustainer"
+  )
+)
+```
+The constituent-type check identified only two records that are explicitly classified as organizations. These are synthetic organization accounts used in the soft-credit process. The seven records classified as `Other` still contain person-level information such as gender and annual giving group, so I will not exclude them based only on their constituent type. For purposes of constructing direct individual giving, I will treat records as individuals unless their primary constituent type is explicitly `Organization`.
+
+```{r}
+#| label: clean-soft-credits
+
+# Remove exact duplicate soft-credit rows before using them in annual giving
+soft_credits_clean <- soft_credits |>
+  distinct()
+
+# Check whether soft-credit recipients match a constituent in the main constituent table
+soft_credit_recipient_check <- soft_credits_clean |>
+  mutate(
+    recipient_found = soft_credit_constituent_id %in% constituents$constituent_id
+  ) |>
+  count(recipient_found)
+
+# Display how many soft-credit records have a matched constituent
+knitr::kable(
+  soft_credit_recipient_check,
+  col.names = c("Recipient Found in Constituent Data", "Count"),
+  format.args = list(big.mark = ",")
+)
+```
+
+```{r}
+#| label: unmatched-soft-credit-recipients
+
+# Inspect soft-credit records whose recipient does not match the constituent table
+unmatched_soft_credit_recipients <- soft_credits_clean |>
+  filter(
+    !soft_credit_constituent_id %in% constituents$constituent_id
+  ) |>
+  count(soft_credit_constituent_id, sort = TRUE)
+
+# Display the unmatched recipient IDs
+knitr::kable(
+  unmatched_soft_credit_recipients,
+  col.names = c("Unmatched Recipient ID", "Count"),
+  format.args = list(big.mark = ",")
+)
+```
+All 79 unmatched soft-credit records use the placeholder ID `SYN-ORPHAN`, which the synthetic data documentation identifies as an unmatched recipient. Because these records cannot be linked to an actual constituent, they will be excluded from donor-level annual giving calculations. The remaining matched soft-credit records can be assigned to known donors.
+
+```{r}
+#| label: unite-payer-type-check
+
+# Attach constituent type to each Unite payment so I can see who made the payment
+unite_payer_check <- unite_payments |>
+  left_join(
+    constituents |>
+      select(constituent_id, primary_constituent_type),
+    by = c("donor_id" = "constituent_id")
+  )
+
+# Summarize payment rows by payer type and show any unmatched donor IDs
+payer_type_summary <- unite_payer_check |>
+  mutate(
+    payer_type = case_when(
+      is.na(primary_constituent_type) ~ "Unmatched donor ID",
+      primary_constituent_type == "Organization" ~ "Organization",
+      TRUE ~ "Individual / Other person-level type"
+    )
+  ) |>
+  count(payer_type, sort = TRUE)
+
+# Display the results
+knitr::kable(
+  payer_type_summary,
+  col.names = c("Payer Type", "Payment Rows"),
+  format.args = list(big.mark = ",")
+)
+```
+
+```{r}
+#| label: unmatched-unite-donors
+
+# Look at payment records whose donor ID does not match the constituent table
+unmatched_unite_summary <- unite_payer_check |>
+  filter(is.na(primary_constituent_type)) |>
+  summarise(
+    unmatched_payment_rows = n(),
+    distinct_unmatched_donors = n_distinct(donor_id)
+  )
+
+# Find the most common unmatched donor IDs
+unmatched_unite_ids <- unite_payer_check |>
+  filter(is.na(primary_constituent_type)) |>
+  count(donor_id, sort = TRUE) |>
+  slice_head(n = 15)
+
+# Display a summary of the unmatched payment records
+knitr::kable(
+  unmatched_unite_summary,
+  col.names = c("Unmatched Payment Rows", "Distinct Unmatched Donor IDs"),
+  format.args = list(big.mark = ",")
+)
+
+# Display the most common unmatched donor IDs
+knitr::kable(
+  unmatched_unite_ids,
+  col.names = c("Unmatched Donor ID", "Payment Rows"),
+  format.args = list(big.mark = ",")
+)
+```
+All 33,733 unmatched Unite payment records use the placeholder donor ID `SYN-ORPHAN`. Because this ID does not represent an identifiable constituent, these payment records cannot be assigned to a donor and will be excluded from donor-level annual giving calculations. This leaves the matched person-level payments and the separately identified organization payments to be handled according to the recognition-credit rules.
+
+```{r}
+#| label: unite-payment-duplicates
+
+# Check for exact duplicate payment rows
+unite_duplicate_rows <- unite_payments |>
+  duplicated() |>
+  sum()
+
+# Check whether any payment IDs appear more than once
+duplicate_payment_ids <- unite_payments |>
+  count(payment_id) |>
+  filter(n > 1)
+
+# Display the duplicate checks
+tibble(
+  check = c(
+    "Exact duplicate payment rows",
+    "Payment IDs appearing more than once"
+  ),
+  count = c(
+    unite_duplicate_rows,
+    nrow(duplicate_payment_ids)
+  )
+) |>
+  knitr::kable(
+    col.names = c("Duplicate Check", "Count"),
+    format.args = list(big.mark = ",")
+  )
+```
+No duplicate payment records were found in the Unite payment data, and every `payment_id` appears only once. Because there is no evidence of duplicated transactions in this table, no duplicate-removal step is needed before aggregating payments to the donor-year level.
+
+```{r}
+#| label: positive-amount-check
+
+# Check whether the payment and soft-credit tables contain zero or negative amounts
+amount_check <- tibble(
+  source = c("Unite payments", "Soft credits"),
+  negative_rows = c(
+    sum(unite_payments$payment_amount < 0, na.rm = TRUE),
+    sum(soft_credits_clean$credit_amount < 0, na.rm = TRUE)
+  ),
+  zero_rows = c(
+    sum(unite_payments$payment_amount == 0, na.rm = TRUE),
+    sum(soft_credits_clean$credit_amount == 0, na.rm = TRUE)
+  ),
+  positive_rows = c(
+    sum(unite_payments$payment_amount > 0, na.rm = TRUE),
+    sum(soft_credits_clean$credit_amount > 0, na.rm = TRUE)
+  )
+)
+
+# Display the number of negative, zero, and positive records
+knitr::kable(
+  amount_check,
+  col.names = c("Source", "Negative Rows", "Zero Rows", "Positive Rows"),
+  format.args = list(big.mark = ",")
+)
+```
+There are no negative payment or soft-credit amounts in the data. However, the Unite payment table contains 1,086 zero-dollar records, and the cleaned soft-credit table contains 34 zero-dollar records. Because the recognition-credit rules define giving using positive amounts, these zero-dollar records will be excluded when annual giving is calculated. The remaining positive records will be used to construct donor-year giving totals.
+
+```{r}
+#| label: build-donor-year-giving
+
+# Keep positive Unite payments that belong to known, non-organization constituents
+direct_giving <- unite_payments |>
+  inner_join(
+    constituents |>
+      select(constituent_id, primary_constituent_type),
+    by = c("donor_id" = "constituent_id")
+  ) |>
+  filter(
+    primary_constituent_type != "Organization",
+    payment_amount > 0
+  ) |>
+  mutate(
+    fiscal_year = as.integer(format(credit_date, "%Y")) +
+      if_else(as.integer(format(credit_date, "%m")) >= 7, 1L, 0L)
+  ) |>
+  transmute(
+    donor_id,
+    fiscal_year,
+    giving_amount = payment_amount,
+    giving_source = "Direct"
+  )
+
+# Keep positive soft credits that can be matched to a known constituent
+soft_giving <- soft_credits_clean |>
+  filter(
+    credit_amount > 0,
+    soft_credit_constituent_id %in% constituents$constituent_id
+  ) |>
+  mutate(
+    fiscal_year = as.integer(format(credit_date, "%Y")) +
+      if_else(as.integer(format(credit_date, "%m")) >= 7, 1L, 0L)
+  ) |>
+  transmute(
+    donor_id = soft_credit_constituent_id,
+    fiscal_year,
+    giving_amount = credit_amount,
+    giving_source = "Soft Credit"
+  )
+
+# Combine direct and soft-credit recognition giving and total it by donor-year
+donor_year_giving <- bind_rows(
+  direct_giving,
+  soft_giving
+) |>
+  group_by(donor_id, fiscal_year) |>
+  summarise(
+    annual_giving = sum(giving_amount),
+    .groups = "drop"
+  )
+
+# Check the size and fiscal-year range of the new donor-year dataset
+donor_year_summary <- donor_year_giving |>
+  summarise(
+    donor_years = n(),
+    unique_donors = n_distinct(donor_id),
+    first_fiscal_year = min(fiscal_year),
+    last_fiscal_year = max(fiscal_year)
+  )
+
+knitr::kable(
+  donor_year_summary,
+  col.names = c(
+    "Donor-Year Records",
+    "Unique Donors",
+    "First Fiscal Year",
+    "Last Fiscal Year"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+After combining eligible direct payments and matched soft credits, the data contains 199,772 donor-year observations covering fiscal years 2021 through 2026. These records represent 71,811 unique donors. The number of unique donors is slightly higher than the number of direct payers in the Unite data because some constituents receive recognized giving through soft credits. This donor-year dataset will be used to examine annual giving and construct the $1,200 target variable.
+
+```{r}
+#| label: create-target-variable
+
+# Create the $1,200 annual-giving target for each donor-year
+donor_year_giving <- donor_year_giving |>
+  mutate(
+    reached_1200 = annual_giving >= 1200
+  )
+
+# Summarize how many donor-years reached the $1,200 threshold
+target_summary <- donor_year_giving |>
+  count(reached_1200) |>
+  mutate(
+    percent = round(n / sum(n) * 100, 2)
+  )
+
+# Display the target distribution
+knitr::kable(
+  target_summary,
+  col.names = c("Reached $1,200", "Donor-Year Records", "Percent"),
+  format.args = list(big.mark = ",")
+)
+```
+Only 632 donor-year observations, or 0.32% of the total, reached at least $1,200 in annual giving. This shows that the primary target is very rare compared with the overall donor population. The large imbalance will be important to keep in mind during later modeling because overall accuracy by itself could be misleading. It also makes it useful to explore giving behavior more broadly rather than focusing only on the $1,200 threshold.
+
+```{r}
+#| label: annual-giving-distribution
+#| fig-width: 8
+#| fig-height: 5
+
+# Plot the distribution of annual giving across donor-years
+ggplot(donor_year_giving, aes(x = annual_giving)) +
+  geom_histogram(bins = 50) +
+  geom_vline(
+    xintercept = 1200,
+    linetype = "dashed"
+  ) +
+  scale_x_log10(
+    labels = scales::dollar_format()
+  ) +
+  labs(
+    title = "Distribution of Annual Giving by Donor-Year",
+    subtitle = "Dashed line represents the $1,200 target threshold",
+    x = "Annual Giving (log scale)",
+    y = "Number of Donor-Year Records"
+  ) +
+  theme_minimal()
+```
+Annual giving is heavily concentrated at lower dollar amounts, with relatively few donor-years reaching the higher end of the distribution. The distribution is strongly right-skewed, which is why a log scale is useful for viewing the full range of giving. The $1,200 threshold falls well above the giving level of most donor-years, reinforcing that reaching this level is a relatively rare outcome. There are also several noticeable concentrations at particular giving amounts, which may reflect common gift sizes or recurring payment patterns. This suggests that giving frequency and payment behavior may be important to explore in addition to total annual giving.
+
+```{r}
+#| label: target-by-fiscal-year
+
+# Count donor-years and $1,200 threshold cases within each fiscal year
+target_by_year <- donor_year_giving |>
+  group_by(fiscal_year) |>
+  summarise(
+    donor_years = n(),
+    reached_1200_count = sum(reached_1200, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_reached = round(reached_1200_count / donor_years * 100, 2)
+  )
+
+# Display the target rate across fiscal years
+knitr::kable(
+  target_by_year,
+  col.names = c(
+    "Fiscal Year",
+    "Donor-Year Records",
+    "Reached $1,200",
+    "Percent Reached"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+The $1,200 threshold is uncommon in every fiscal year, with the percentage of donor-years reaching it ranging from 0.25% to 0.38%. The rate is somewhat lower in FY2024 and FY2025 before increasing again in FY2026. Overall, the target remains consistently rare across the full time period, so the class imbalance is not being driven by only one fiscal year.
+
+## Donor Characteristics
+```{r}
+#| label: add-donor-characteristics
+
+# Add basic constituent characteristics to the donor-year giving data
+donor_year_analysis <- donor_year_giving |>
+  left_join(
+    constituents |>
+      select(
+        constituent_id,
+        gender,
+        primary_constituent_type,
+        address_state
+      ),
+    by = c("donor_id" = "constituent_id")
+  )
+
+# Check that each donor-year still appears only once after the join
+donor_characteristic_check <- donor_year_analysis |>
+  summarise(
+    donor_year_rows = n(),
+    missing_gender = sum(is.na(gender)),
+    missing_constituent_type = sum(is.na(primary_constituent_type)),
+    missing_state = sum(is.na(address_state))
+  )
+
+# Display the join check
+knitr::kable(
+  donor_characteristic_check,
+  col.names = c(
+    "Donor-Year Records",
+    "Missing Gender",
+    "Missing Constituent Type",
+    "Missing State"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+The donor characteristics joined cleanly to the donor-year dataset. All 199,772 donor-year records have matched values for gender, primary constituent type, and state, and the number of donor-year records stayed the same after the join. This means these characteristics can be compared with annual giving without introducing missing records or duplicate donor-years.
+
+```{r}
+#| label: target-by-gender
+
+# Count donor-years and $1,200 threshold cases within each gender category
+gender_target_summary <- donor_year_analysis |>
+  group_by(gender) |>
+  summarise(
+    donor_years = n(),
+    reached_1200_count = sum(reached_1200, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_reached = round(reached_1200_count / donor_years * 100, 2)
+  ) |>
+  arrange(desc(percent_reached))
+
+# Display the target rate for each gender category
+knitr::kable(
+  gender_target_summary,
+  col.names = c(
+    "Gender",
+    "Donor-Year Records",
+    "Reached $1,200",
+    "Percent Reached"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+The percentage of donor-years reaching $1,200 is fairly similar for female and male donors, at 0.45% and 0.42%, respectively. Donors with an unknown gender have a noticeably lower rate of 0.09%. This suggests that gender by itself may not strongly separate higher-level donors among the known categories, although the unknown group behaves differently. Since these data are synthetic, these differences should be treated as patterns within the provided dataset rather than conclusions about PBS Utah's actual donor population.
+
+```{r}
+#| label: target-by-constituent-type
+
+# Compare the $1,200 target rate across constituent types
+constituent_type_target <- donor_year_analysis |>
+  group_by(primary_constituent_type) |>
+  summarise(
+    donor_years = n(),
+    reached_1200_count = sum(reached_1200, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_reached = round(reached_1200_count / donor_years * 100, 2)
+  ) |>
+  arrange(desc(percent_reached))
+
+# Display the target rate for each constituent type
+knitr::kable(
+  constituent_type_target,
+  col.names = c(
+    "Constituent Type",
+    "Donor-Year Records",
+    "Reached $1,200",
+    "Percent Reached"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+The likelihood of reaching $1,200 varies across constituent types in the synthetic data. Friends have the highest rate among the larger groups at 0.61%, followed by Parents and the Alumni categories. The much larger Donors group has a lower rate of 0.15%, suggesting that constituent type may help distinguish different giving patterns. Some of the smaller categories contain very few donor-year records, so their percentages should be interpreted cautiously. Since the dataset is synthetic, these patterns describe the provided data and should not be treated as estimates of PBS Utah's actual donor population.
+
+```{r}
+#| label: constituent-type-target-plot
+#| fig-width: 8
+#| fig-height: 5
+
+# Plot the $1,200 target rate for constituent types with enough donor-year records
+constituent_type_target |>
+  filter(donor_years >= 500) |>
+  ggplot(
+    aes(
+      x = reorder(primary_constituent_type, percent_reached),
+      y = percent_reached
+    )
+  ) +
+  geom_col() +
+  coord_flip() +
+  labs(
+    title = "Percent of Donor-Years Reaching $1,200 by Constituent Type",
+    subtitle = "Only constituent types with at least 500 donor-year records are shown",
+    x = "Constituent Type",
+    y = "Percent Reaching $1,200"
+  ) +
+  theme_minimal()
+```
+The visualization shows that the rate of reaching $1,200 differs across the larger constituent groups. Friends have the highest observed rate, followed by Parents and the Alumni categories, while the Donors category has a noticeably lower rate. These differences suggest that constituent type may contain useful information for identifying donors with higher giving potential. However, these results describe patterns in the synthetic dataset and should not be interpreted as actual PBS Utah donor behavior.
+
+## Giving Behavior
+```{r}
+#| label: donor-year-payment-frequency
+
+# Count how many direct payments each donor made during each fiscal year
+payment_frequency <- direct_giving |>
+  group_by(donor_id, fiscal_year) |>
+  summarise(
+    payment_count = n(),
+    .groups = "drop"
+  )
+
+# Add payment frequency to the donor-year analysis data
+donor_year_analysis <- donor_year_analysis |>
+  left_join(
+    payment_frequency,
+    by = c("donor_id", "fiscal_year")
+  ) |>
+  mutate(
+    payment_count = replace_na(payment_count, 0)
+  )
+
+# Summarize the number of payments made per donor-year
+payment_frequency_summary <- donor_year_analysis |>
+  summarise(
+    minimum = min(payment_count),
+    median = median(payment_count),
+    mean = round(mean(payment_count), 2),
+    maximum = max(payment_count)
+  )
+
+# Display the payment-frequency summary
+knitr::kable(
+  payment_frequency_summary,
+  col.names = c(
+    "Minimum Payments",
+    "Median Payments",
+    "Mean Payments",
+    "Maximum Payments"
+  )
+)
+```
+Payment frequency varies across donor-years, with a median of 12 direct payments and an average of 8.43 payments per year. The median of 12 suggests that recurring monthly giving is common in the synthetic data. Some donor-years have zero direct payments because recognized giving can come entirely from soft credits. Overall, payment frequency may be useful for understanding differences in donor giving behavior.
+
+```{r}
+#| label: target-by-payment-count
+
+# Compare the $1,200 target rate based on the number of direct payments made
+payment_count_target <- donor_year_analysis |>
+  group_by(payment_count) |>
+  summarise(
+    donor_years = n(),
+    reached_1200_count = sum(reached_1200, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_reached = round(reached_1200_count / donor_years * 100, 2)
+  )
+
+# Display how the target rate changes with payment frequency
+knitr::kable(
+  payment_count_target,
+  col.names = c(
+    "Number of Payments",
+    "Donor-Year Records",
+    "Reached $1,200",
+    "Percent Reached"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+The relationship between payment frequency and reaching $1,200 is not straightforward. Donor-years with zero direct payments have the highest threshold rate at 14.29%, which reflects donors whose recognized giving comes through soft credits rather than direct payments. Some other payment counts, such as two and fourteen payments, also have relatively higher threshold rates, while the common twelve-payment group has a much lower rate. This suggests that payment frequency alone does not explain higher annual giving, and the source and size of gifts are also important. Because payment count is measured during the same fiscal year as the target, I will treat it as a descriptive EDA variable rather than automatically using it as a predictor in a future-facing model.
+
+```{r}
+#| label: donor-year-payment-size
+
+# Calculate the average and largest direct payment for each donor-year
+payment_size_behavior <- direct_giving |>
+  group_by(donor_id, fiscal_year) |>
+  summarise(
+    average_payment = mean(giving_amount),
+    largest_payment = max(giving_amount),
+    .groups = "drop"
+  )
+
+# Add the payment-size measures to the donor-year analysis data
+donor_year_analysis <- donor_year_analysis |>
+  left_join(
+    payment_size_behavior,
+    by = c("donor_id", "fiscal_year")
+  )
+
+# Summarize the average and largest direct payment amounts
+payment_size_summary <- donor_year_analysis |>
+  summarise(
+    median_average_payment = median(average_payment, na.rm = TRUE),
+    mean_average_payment = mean(average_payment, na.rm = TRUE),
+    median_largest_payment = median(largest_payment, na.rm = TRUE),
+    maximum_payment = max(largest_payment, na.rm = TRUE)
+  )
+
+# Display the payment-size summary
+knitr::kable(
+  payment_size_summary,
+  col.names = c(
+    "Median Average Payment",
+    "Mean Average Payment",
+    "Median Largest Payment",
+    "Maximum Payment"
+  ),
+  digits = 2
+)
+```
+Direct payment amounts are generally fairly small, with a median average payment of $7 and a median largest payment of $8 per donor-year. The mean average payment is higher at $17.32, and the largest individual payment in the data is $11,142. This suggests that payment amounts are right-skewed, with most payments occurring at lower dollar amounts and a smaller number of much larger gifts increasing the overall average. Gift size therefore appears to be another important part of understanding donor giving behavior.
+
+## Engagement Characteristics
+```{r}
+#| label: load-cultivation-data
+
+# Load the donor-year cultivation data used to measure engagement activity
+cultivation <- readr::read_csv(
+  "donor_prediction_capstone_project/tables/cultivation.csv",
+  show_col_types = FALSE
+) |>
+  janitor::clean_names()
+
+# Check the size, column names, and variable types
+dplyr::glimpse(cultivation)
+```
+
+```{r}
+#| label: cultivation-uniqueness-check
+
+# Check that each donor-year appears only once in the cultivation data
+cultivation_duplicates <- cultivation |>
+  count(synthetic_id, fiscal_year) |>
+  filter(n > 1)
+
+# Summarize the donor-year key and missing values
+cultivation_check <- tibble(
+  check = c(
+    "Total cultivation rows",
+    "Duplicate donor-year combinations",
+    "Missing donor IDs",
+    "Missing fiscal years"
+  ),
+  count = c(
+    nrow(cultivation),
+    nrow(cultivation_duplicates),
+    sum(is.na(cultivation$synthetic_id)),
+    sum(is.na(cultivation$fiscal_year))
+  )
+)
+
+# Display the data quality check
+knitr::kable(
+  cultivation_check,
+  col.names = c("Check", "Count"),
+  format.args = list(big.mark = ",")
+)
+```
+The cultivation data contains 4,000 donor-year records with no duplicate donor-year combinations and no missing donor IDs or fiscal years. This confirms that each cultivation record represents a unique donor-year and can be joined to the main donor-year dataset without creating duplicate observations.
+
+```{r}
+#| label: cultivation-engagement-summary
+
+# Summarize how many cultivation records were selected, contacted, held out, or in adopted portfolios
+cultivation_summary <- tibble(
+  measure = c(
+    "Selected",
+    "Contacted",
+    "Holdout",
+    "Program Adopted"
+  ),
+  count = c(
+    sum(cultivation$selected, na.rm = TRUE),
+    sum(cultivation$contacted, na.rm = TRUE),
+    sum(cultivation$holdout, na.rm = TRUE),
+    sum(cultivation$program_adopted, na.rm = TRUE)
+  ),
+  percent = round(
+    c(
+      mean(cultivation$selected, na.rm = TRUE),
+      mean(cultivation$contacted, na.rm = TRUE),
+      mean(cultivation$holdout, na.rm = TRUE),
+      mean(cultivation$program_adopted, na.rm = TRUE)
+    ) * 100,
+    2
+  )
+)
+
+# Display the overall cultivation activity
+knitr::kable(
+  cultivation_summary,
+  col.names = c(
+    "Engagement Measure",
+    "Donor-Year Records",
+    "Percent"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+All 4,000 donor-year records in the cultivation data were selected for possible cultivation, so the selected variable does not vary within this dataset. Among these selected donors, 75.2% were contacted while 24.8% were placed in the holdout group. In addition, 37.5% of the records were associated with portfolios that had adopted the cultivation program. These variables provide a way to compare giving outcomes across different types of cultivation activity.
+
+```{r}
+#| label: join-cultivation-data
+
+# Keep all cultivation donor-years, including donors with no giving that year
+cultivation_analysis <- cultivation |>
+  left_join(
+    donor_year_analysis,
+    by = c(
+      "synthetic_id" = "donor_id",
+      "fiscal_year" = "fiscal_year"
+    )
+  ) |>
+  mutate(
+    annual_giving = replace_na(annual_giving, 0),
+    reached_1200 = replace_na(reached_1200, FALSE),
+    payment_count = replace_na(payment_count, 0)
+  )
+
+# Check that all cultivation records were preserved
+cultivation_join_check <- tibble(
+  measure = c(
+    "Cultivation Records",
+    "Records After Join",
+    "Zero-Giving Donor-Years"
+  ),
+  count = c(
+    nrow(cultivation),
+    nrow(cultivation_analysis),
+    sum(cultivation_analysis$annual_giving == 0)
+  )
+)
+
+# Display the updated join results
+knitr::kable(
+  cultivation_join_check,
+  col.names = c("Measure", "Count"),
+  format.args = list(big.mark = ",")
+)
+```
+All 4,000 cultivation records were retained after joining them to the donor-year data. One selected donor had no recognized giving during that fiscal year, so their annual giving was treated as $0 rather than dropping the record. Keeping this donor is important because zero giving is still a valid outcome when evaluating cultivation activity.
+
+```{r}
+#| label: target-by-cultivation-status
+
+# Compare the $1,200 target rate for contacted and holdout donors
+cultivation_target_summary <- cultivation_analysis |>
+  mutate(
+    cultivation_status = case_when(
+      contacted ~ "Contacted",
+      holdout ~ "Holdout",
+      TRUE ~ "Other"
+    )
+  ) |>
+  group_by(cultivation_status) |>
+  summarise(
+    donor_years = n(),
+    reached_1200_count = sum(reached_1200, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_reached = round(reached_1200_count / donor_years * 100, 2)
+  )
+
+# Display the target rate by cultivation status
+knitr::kable(
+  cultivation_target_summary,
+  col.names = c(
+    "Cultivation Status",
+    "Donor-Year Records",
+    "Reached $1,200",
+    "Percent Reached"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+None of the selected cultivation donor-years reached the $1,200 giving threshold, regardless of whether the donor was contacted or placed in the holdout group. This means the $1,200 target does not provide enough variation to compare cultivation outcomes within this subset. Rather than concluding that cultivation had no effect, I will also compare actual annual giving amounts and consider lower giving thresholds to better understand differences between the contacted and holdout groups.
+
+```{r}
+#| label: cultivation-giving-by-status
+
+# Compare annual giving amounts between contacted and holdout donors
+cultivation_giving_summary <- cultivation_analysis |>
+  mutate(
+    cultivation_status = case_when(
+      contacted ~ "Contacted",
+      holdout ~ "Holdout",
+      TRUE ~ "Other"
+    )
+  ) |>
+  group_by(cultivation_status) |>
+  summarise(
+    donor_years = n(),
+    mean_annual_giving = round(mean(annual_giving), 2),
+    median_annual_giving = median(annual_giving),
+    maximum_annual_giving = max(annual_giving),
+    .groups = "drop"
+  )
+
+# Display annual giving by cultivation status
+knitr::kable(
+  cultivation_giving_summary,
+  col.names = c(
+    "Cultivation Status",
+    "Donor-Year Records",
+    "Mean Annual Giving",
+    "Median Annual Giving",
+    "Maximum Annual Giving"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+The contacted and holdout groups have very similar annual giving amounts. Contacted donor-years averaged $226.79 in annual giving compared with $224.14 for the holdout group, while both groups had a median of $250. The contacted group had a higher maximum giving amount, but the overall averages and medians are nearly the same. Based on this initial comparison, there does not appear to be a large difference in giving between contacted and holdout donors in the synthetic data.
+
+```{r}
+#| label: cultivation-lower-thresholds
+
+# Compare contacted and holdout donors at several lower giving thresholds
+cultivation_threshold_summary <- cultivation_analysis |>
+  mutate(
+    cultivation_status = case_when(
+      contacted ~ "Contacted",
+      holdout ~ "Holdout",
+      TRUE ~ "Other"
+    )
+  ) |>
+  group_by(cultivation_status) |>
+  summarise(
+    donor_years = n(),
+    reached_250 = sum(annual_giving >= 250, na.rm = TRUE),
+    percent_250 = round(mean(annual_giving >= 250, na.rm = TRUE) * 100, 2),
+    reached_500 = sum(annual_giving >= 500, na.rm = TRUE),
+    percent_500 = round(mean(annual_giving >= 500, na.rm = TRUE) * 100, 2),
+    reached_1000 = sum(annual_giving >= 1000, na.rm = TRUE),
+    percent_1000 = round(mean(annual_giving >= 1000, na.rm = TRUE) * 100, 2),
+    .groups = "drop"
+  )
+
+# Display how the groups compare at different giving levels
+knitr::kable(
+  cultivation_threshold_summary,
+  col.names = c(
+    "Cultivation Status",
+    "Donor-Year Records",
+    "Reached $250",
+    "Percent $250+",
+    "Reached $500",
+    "Percent $500+",
+    "Reached $1,000",
+    "Percent $1,000+"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+The contacted and holdout groups are also very similar at lower giving thresholds. About 51% of both groups gave at least $250, while about 17% gave at least $500. Very few donors reached $1,000, so that threshold does not provide enough observations for a meaningful comparison. Overall, the contacted and holdout groups show very similar giving outcomes across several giving levels in the synthetic data.
+
+```{r}
+#| label: giving-by-program-adoption
+
+# Compare annual giving for donors in adopted vs. non-adopted portfolios
+program_adoption_summary <- cultivation_analysis |>
+  group_by(program_adopted) |>
+  summarise(
+    donor_years = n(),
+    mean_annual_giving = round(mean(annual_giving), 2),
+    median_annual_giving = median(annual_giving),
+    percent_250 = round(mean(annual_giving >= 250) * 100, 2),
+    percent_500 = round(mean(annual_giving >= 500) * 100, 2),
+    .groups = "drop"
+  )
+
+# Display the giving results by program adoption status
+knitr::kable(
+  program_adoption_summary,
+  col.names = c(
+    "Program Adopted",
+    "Donor-Year Records",
+    "Mean Annual Giving",
+    "Median Annual Giving",
+    "Percent $250+",
+    "Percent $500+"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+Annual giving patterns are very similar between donor-years in portfolios that had adopted the cultivation program and those that had not. Mean annual giving was $227.33 before adoption and $224.15 after adoption, while both groups had a median of $250. The percentages reaching $250 and $500 were also nearly identical. Based on this initial descriptive comparison, program adoption does not appear to be associated with a large difference in giving outcomes in the synthetic data.
+
+## Relationships With the Target
+```{r}
+#| label: add-prior-year-giving
+
+# Create a prior-year giving variable using each donor's previous fiscal-year total
+prior_year_giving <- donor_year_giving |>
+  select(donor_id, fiscal_year, annual_giving) |>
+  mutate(
+    fiscal_year = fiscal_year + 1,
+    prior_year_giving = annual_giving
+  )
+
+# Add prior-year giving to the donor-year analysis data
+donor_year_analysis <- donor_year_analysis |>
+  left_join(
+    prior_year_giving,
+    by = c("donor_id", "fiscal_year")
+  )
+
+# Check how many donor-years have giving information from the immediately prior year
+prior_year_check <- donor_year_analysis |>
+  summarise(
+    donor_years = n(),
+    with_prior_year = sum(!is.na(prior_year_giving)),
+    without_prior_year = sum(is.na(prior_year_giving)),
+    percent_with_prior_year = round(mean(!is.na(prior_year_giving)) * 100, 2)
+  )
+
+# Display the availability of prior-year giving
+knitr::kable(
+  prior_year_check,
+  col.names = c(
+    "Donor-Year Records",
+    "With Prior-Year Giving",
+    "Without Prior-Year Giving",
+    "Percent With Prior-Year Giving"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+Prior-year giving is available for 125,867 donor-year observations, or 63.01% of the current donor-year dataset. This shows that a large portion of donors have positive recognized giving in consecutive fiscal years, making prior giving history potentially useful for understanding future giving behavior. For FY2021, however, prior-year giving is not available from the current Unite-based donor-year data because earlier giving history is stored in the legacy payment table. I will keep this limitation in mind when comparing prior-year giving with the target.
+
+```{r}
+#| label: target-by-prior-year-giving
+
+# Focus on FY2022 onward so the immediately prior fiscal year is available in Unite
+prior_giving_target <- donor_year_analysis |>
+  filter(fiscal_year >= 2022) |>
+  mutate(
+    # Treat no prior-year record as $0 in FY2022-FY2026
+    prior_year_giving = replace_na(prior_year_giving, 0),
+
+    # Group donors into prior-year giving ranges
+    prior_giving_group = case_when(
+      prior_year_giving == 0 ~ "$0",
+      prior_year_giving < 100 ~ "$1-$99",
+      prior_year_giving < 250 ~ "$100-$249",
+      prior_year_giving < 500 ~ "$250-$499",
+      prior_year_giving < 1200 ~ "$500-$1,199",
+      prior_year_giving >= 1200 ~ "$1,200+"
+    )
+  ) |>
+  group_by(prior_giving_group) |>
+  summarise(
+    donor_years = n(),
+    reached_1200_count = sum(reached_1200, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_reached = round(reached_1200_count / donor_years * 100, 2)
+  )
+
+# Display how the current-year target changes by prior-year giving level
+knitr::kable(
+  prior_giving_target,
+  col.names = c(
+    "Prior-Year Giving",
+    "Donor-Year Records",
+    "Reached $1,200",
+    "Percent Reached"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+Prior-year giving shows a strong relationship with the likelihood of reaching the $1,200 threshold in the following fiscal year. Donors who gave less than $250 in the prior year rarely reached $1,200, while the rate increased to 0.90% for donors who previously gave between $250 and $499. The difference becomes much larger at higher giving levels, with 14.82% of donors in the $500-$1,199 group and 49.66% of donors who previously gave at least $1,200 reaching the threshold again. This suggests that prior-year giving level may be one of the most useful variables for identifying donors with higher future giving potential.
+
+```{r}
+#| label: prior-year-giving-target-plot
+#| fig-width: 8
+#| fig-height: 5
+
+# Put the prior-year giving groups in their natural dollar order
+prior_giving_plot <- prior_giving_target |>
+  mutate(
+    prior_giving_group = factor(
+      prior_giving_group,
+      levels = c(
+        "$0",
+        "$1-$99",
+        "$100-$249",
+        "$250-$499",
+        "$500-$1,199",
+        "$1,200+"
+      )
+    )
+  )
+
+# Plot how the chance of reaching $1,200 changes with prior-year giving
+ggplot(
+  prior_giving_plot,
+  aes(x = prior_giving_group, y = percent_reached)
+) +
+  geom_col() +
+  geom_text(
+    aes(label = paste0(percent_reached, "%")),
+    vjust = -0.4,
+    size = 3.5
+  ) +
+  labs(
+    title = "Likelihood of Reaching $1,200 by Prior-Year Giving",
+    subtitle = "Current-year outcomes for FY2022 through FY2026",
+    x = "Prior-Year Giving",
+    y = "Percent Reaching $1,200"
+  ) +
+  theme_minimal()
+```
+The relationship between prior-year giving and reaching $1,200 in the following year is very strong. Donors who previously gave less than $250 had very low rates of reaching the threshold, while the likelihood increased substantially for donors who gave $500 or more. Nearly half of donor-years with at least $1,200 in prior-year giving reached the $1,200 threshold again. This reinforces that recent giving history is likely to be one of the strongest variables for identifying donors with higher future giving potential.
+
+```{r}
+#| label: prior-year-payment-frequency
+
+# Move each donor's payment count forward one year so it becomes a prior-year measure
+prior_payment_frequency <- payment_frequency |>
+  mutate(
+    fiscal_year = fiscal_year + 1,
+    prior_payment_count = payment_count
+  ) |>
+  select(donor_id, fiscal_year, prior_payment_count)
+
+# Add prior-year payment frequency to the donor-year analysis data
+donor_year_analysis <- donor_year_analysis |>
+  left_join(
+    prior_payment_frequency,
+    by = c("donor_id", "fiscal_year")
+  )
+
+# Group prior-year payment counts into easier-to-compare ranges
+prior_payment_target <- donor_year_analysis |>
+  filter(fiscal_year >= 2022) |>
+  mutate(
+    prior_payment_count = replace_na(prior_payment_count, 0),
+    prior_payment_group = case_when(
+      prior_payment_count == 0 ~ "0",
+      prior_payment_count == 1 ~ "1",
+      prior_payment_count == 2 ~ "2",
+      prior_payment_count <= 5 ~ "3-5",
+      prior_payment_count <= 11 ~ "6-11",
+      prior_payment_count >= 12 ~ "12+"
+    )
+  ) |>
+  group_by(prior_payment_group) |>
+  summarise(
+    donor_years = n(),
+    reached_1200_count = sum(reached_1200, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percent_reached = round(reached_1200_count / donor_years * 100, 2)
+  )
+
+# Display how the target changes with prior-year payment frequency
+knitr::kable(
+  prior_payment_target,
+  col.names = c(
+    "Prior-Year Payments",
+    "Donor-Year Records",
+    "Reached $1,200",
+    "Percent Reached"
+  ),
+  format.args = list(big.mark = ",")
+)
+```
+Prior-year payment frequency does not show a simple relationship with reaching the $1,200 threshold. Donors with two prior-year payments had the highest observed rate at 1.79%, while donors with 12 or more payments had a much lower rate of 0.20%. This suggests that making more frequent payments does not necessarily mean a donor will give at a higher annual level. Compared with the much stronger pattern seen for prior-year giving amount, the dollar amount of previous giving appears to be more informative than payment frequency alone.
+
+# Key Findings and Interpretation
+```{r}
+#| label: key-eda-findings
+
+# Pull together several of the main results from the EDA
+key_findings <- tibble(
+  finding = c(
+    "Overall donor-years reaching $1,200",
+    "Prior-year giving $0: reached $1,200",
+    "Prior-year giving $250-$499: reached $1,200",
+    "Prior-year giving $500-$1,199: reached $1,200",
+    "Prior-year giving $1,200+: reached $1,200"
+  ),
+  percent = c(
+    target_summary |>
+      filter(reached_1200 == TRUE) |>
+      pull(percent),
+
+    prior_giving_target |>
+      filter(prior_giving_group == "$0") |>
+      pull(percent_reached),
+
+    prior_giving_target |>
+      filter(prior_giving_group == "$250-$499") |>
+      pull(percent_reached),
+
+    prior_giving_target |>
+      filter(prior_giving_group == "$500-$1,199") |>
+      pull(percent_reached),
+
+    prior_giving_target |>
+      filter(prior_giving_group == "$1,200+") |>
+      pull(percent_reached)
+  )
+)
+
+# Display a short summary of the strongest EDA findings
+knitr::kable(
+  key_findings,
+  col.names = c("Finding", "Percent"),
+  digits = 2
+)
+```
+The EDA shows that reaching $1,200 in annual giving is a rare outcome overall, occurring in only 0.32% of donor-year records. However, the likelihood changes substantially based on a donor's recent giving history. Donors who gave less than $250 in the previous year were very unlikely to reach $1,200, while donors who previously gave $500 or more had much higher rates. Prior-year giving amount was one of the clearest relationships identified in the analysis and appears to be especially useful for distinguishing donors with greater future giving potential. Other characteristics, such as gender, payment frequency, and cultivation status, showed smaller or less consistent differences.
+
+# Implications for Modeling
+The EDA suggests that prior giving behavior should be an important part of the predictive model, especially the amount a donor gave in the previous fiscal year. Because reaching $1,200 is very rare, model performance should not be evaluated using accuracy alone, since a model could achieve high accuracy by mostly predicting that donors will not reach the threshold. Measures such as precision, recall, and the ability to identify higher-potential donors will also be important. Variables based on activity from the same fiscal year as the target, such as current-year payment count or gift size, should be used cautiously because they could create data leakage in a future-facing prediction model. The train and test data should also be separated by fiscal year or donor rather than randomly splitting donor-year records so that future information does not leak into the training data.
+
+
+## AI Use Note
+I used ChatGPT throughout this project to help with R coding, organize the overall EDA process, and improve the clarity of my written interpretations. ChatGPT also helped me reword and organize my explanations of the outputs so they were more concise and easier to follow. I verified the results by running all code in RStudio, reviewing the generated tables and visualizations, and checking that the interpretations matched the actual outputs and the provided data documentation.
+
+
+
