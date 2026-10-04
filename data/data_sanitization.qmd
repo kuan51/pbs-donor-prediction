@@ -15,7 +15,7 @@ execute:
 
 ## Purpose
 
-The seven source CSVs store everything as text. This notebook gives each column a
+The nine source CSVs store everything as text. This notebook gives each column a
 proper type, documents every change, and saves each clean table twice:
 
 - `data/r/<table>.rds` for R: `readRDS("data/r/unite_payments.rds")`
@@ -60,7 +60,12 @@ shape_log <- list()  # rows x cols before and after, filled in by finish()
 #| label: helpers
 # Read a CSV exactly as it is: every column as text, blank cells kept as "".
 read_raw <- function(file) {
-  read_csv(file.path(raw_dir, file), col_types = cols(.default = col_character()),
+  path <- file.path(raw_dir, file)
+  # A Git LFS pointer is a 3-line text stub, not data. Stop rather than "clean" the stub.
+  if (startsWith(readLines(path, n = 1), "version https://git-lfs")) {
+    stop(file, " is a Git LFS pointer, not data. See Setup in README.md.")
+  }
+  read_csv(path, col_types = cols(.default = col_character()),
            na = character(), progress = FALSE)
 }
 
@@ -112,7 +117,7 @@ finish <- function(name, raw, clean) {
 
 | Rule | Why | How |
 |---|---|---|
-| Column names become `snake_case` | Four of the seven CSVs use names with spaces (`Constituent ID`), which need backticks in R. One style across all tables. | `janitor::clean_names()` |
+| Column names become `snake_case` | Four of the nine CSVs use names with spaces (`Constituent ID`), which need backticks in R. One style across all tables. | `janitor::clean_names()` |
 | Blank cells become `NA` | These CSVs mark a missing value with an empty cell. `NA` is what R's missing-value tools understand. | `na_if(x, "")` on every column |
 | Constant-placeholder and all-blank columns are dropped | The synthetic generator fills many columns with one placeholder (`"Synthetic"`, `"00"`) or leaves them empty. They carry no information, and a one-value column breaks modeling functions. Every dropped column is listed in [Dropped columns to re-evaluate on real data](#dropped-columns), because in PBS Utah's data these columns do vary. | `check_droppable()` proves it, then `select()` |
 
@@ -748,6 +753,182 @@ finish("team_approach_legacy_payments", ta_raw, team_approach_legacy_payments)
 rm(ta_raw, ta_std)
 ```
 
+## 8. campaign_members.csv
+
+One row per solicitation, fiscal years 2021-2026: a constituent who was assigned to a
+campaign, whether or not they gave. There is no key. Added to the data repo on
+2026-10-02.
+
+::: {.callout-warning}
+`responded` and `responded_date` are built from the outcome: `responded` is `TRUE`
+exactly when the constituent made a payment on the same marketing code in the same
+fiscal year, and `responded_date` is the date of the first such payment. Using them to
+predict giving in that same year leaks the answer. Use earlier years only.
+:::
+
+### Before
+
+```{r}
+#| label: members-before
+members_raw <- read_raw("campaign_members.csv")
+show_tbl(members_raw, "campaign_members.csv as read")
+```
+
+### Changes
+
+Columns:
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `constituent_id` | none (text) | An ID. Already named `constituent_id`. Every value exists in `constituents`. | - |
+| `marketing_code` | none (text) | An identifier. Every value exists in `campaign_codes`. | - |
+| `campaign_name` | **dropped** | The same name `campaign_codes` holds for that `marketing_code`, on every row (checked below). Join to `campaign_codes` when the name is needed. | `select()` |
+| `responded` | text -> logical | A yes/no flag stored as `"True"`/`"False"`. | `== "True"` |
+| `response_type` | **dropped** | `"Payment"` on every response and blank otherwise, so it repeats `responded` (checked below). | `select()` |
+| `indirect_response` | **dropped** | Constant: `"False"` in every row. | `select()` |
+| `responded_date` | text -> Date | Date of the first payment that counted as the response. `NA` means no response. | `as.Date()` |
+| `campaign_start_date` | text -> Date | Always July 1: the first day of the solicitation's fiscal year. It marks the fiscal year; it is not the day the constituent was contacted. | `as.Date()` |
+
+Rows:
+
+| Rule | Decision | Why |
+|---|---|---|
+| Exact duplicate rows (56,689, all non-responses) | Kept | The data dictionary says a constituent can be solicited more than once on the same code in the same year. Each row is one solicitation, so removing copies would lose how many times someone was asked. |
+
+No rows removed. Three columns removed.
+
+### Code
+
+```{r}
+#| label: members-clean
+members_std <- standardize(members_raw)
+
+check_droppable(members_std, c("indirect_response", "response_type"))
+stopifnot(
+  # response_type is filled exactly where responded is True
+  identical(!is.na(members_std$response_type), members_std$responded == "True"),
+  # campaign_name is the name campaign_codes already holds for that marketing_code
+  identical(members_std$campaign_name,
+            campaign_codes$campaign_name[match(members_std$marketing_code,
+                                               campaign_codes$marketing_code)])
+)
+
+campaign_members <- members_std |>
+  select(-campaign_name, -response_type, -indirect_response) |>
+  mutate(
+    responded = responded == "True",
+    across(c(responded_date, campaign_start_date), as.Date)
+  )
+```
+
+Solicitations by fiscal year (July-June). None were removed.
+
+```{r}
+#| label: members-rules
+campaign_members |>
+  mutate(fiscal_year = as.character(year(campaign_start_date) + 1)) |>
+  group_by(fiscal_year) |>
+  summarise(
+    rows             = n(),
+    responded        = sum(responded),
+    repeat_rows_kept = n() - n_distinct(constituent_id, marketing_code, responded, responded_date)
+  ) |>
+  kable(format.args = list(big.mark = ","))
+```
+
+### After
+
+```{r}
+#| label: members-after
+show_tbl(campaign_members, "campaign_members cleaned")
+glimpse(campaign_members)
+```
+
+### Checks
+
+```{r}
+#| label: members-checks
+stopifnot(
+  nrow(campaign_members) == nrow(members_raw),
+  ncol(campaign_members) == ncol(members_raw) - 3,
+  all(campaign_members$constituent_id %in% constituents$constituent_id),
+  all(campaign_members$marketing_code %in% campaign_codes$marketing_code),
+  # every response has a date, every non-response has none
+  identical(campaign_members$responded, !is.na(campaign_members$responded_date))
+)
+check_no_new_na(members_std, campaign_members)
+finish("campaign_members", members_raw, campaign_members)
+rm(members_raw, members_std)
+```
+
+## 9. passport_viewing.csv
+
+One row per constituent, fiscal year and genre, for years in which the constituent
+watched something on PBS Passport. Added to the data repo on 2026-10-02 (the data
+dictionary still calls it `passport_engagement_by_genre.csv`).
+
+::: {.callout-warning}
+A constituent-year with no rows can mean no linked Passport account, no consent to share
+viewing, or no viewing. The table cannot tell these apart, so "no rows" is not the same
+as "watched nothing".
+:::
+
+### Before
+
+```{r}
+#| label: passport-before
+passport_raw <- read_raw("passport_viewing.csv")
+show_tbl(passport_raw, "passport_viewing.csv as read")
+```
+
+### Changes
+
+| Column | Change | Why | How |
+|---|---|---|---|
+| `constituent_id` | none (text) | An ID. Every value exists in `constituents`. | - |
+| `fiscal_year` | text -> integer | A year. Same type as `cultivation.fiscal_year`. | `as.integer()` |
+| `genre` | text -> factor | 10 fixed categories. Uncommon genres are already grouped as `Other`. | `factor()` |
+| `titles_viewed` | text -> integer | A count of distinct titles, 1 to 111. | `as.integer()` |
+| `mean_percent_watched` | text -> numeric | A share from 0 to 1 (not 0 to 100). | `as.numeric()` |
+
+No rows or columns removed.
+
+### Code
+
+```{r}
+#| label: passport-clean
+passport_std <- standardize(passport_raw)
+
+passport_viewing <- passport_std |>
+  mutate(
+    across(c(fiscal_year, titles_viewed), as.integer),
+    genre                = factor(genre),
+    mean_percent_watched = as.numeric(mean_percent_watched)
+  )
+```
+
+### After
+
+```{r}
+#| label: passport-after
+show_tbl(passport_viewing, "passport_viewing cleaned")
+glimpse(passport_viewing)
+```
+
+### Checks
+
+```{r}
+#| label: passport-checks
+stopifnot(
+  dim(passport_viewing) == dim(passport_raw),
+  !anyDuplicated(passport_viewing[c("constituent_id", "fiscal_year", "genre")]),
+  all(passport_viewing$constituent_id %in% constituents$constituent_id),
+  between(passport_viewing$mean_percent_watched, 0, 1)
+)
+check_no_new_na(passport_std, passport_viewing)
+finish("passport_viewing", passport_raw, passport_viewing)
+```
+
 ## Dropped columns to re-evaluate on real data {#dropped-columns}
 
 Every column below was dropped because it is a constant placeholder, empty, or a copy
@@ -757,7 +938,9 @@ real, varying values. Before this pipeline is run on real data, revisit each one
 than drop a column that varies.
 
 The "In PBS Utah's data" column comes from the PBS Utah data dictionaries and an earlier
-PBS export.
+PBS export. The data repo's README (2026-10-03) warns that the synthetic tables, columns
+and keys do not necessarily match PBS Utah's actual schema, so treat that column as a
+guide, not a promise.
 
 | Table | Column | Value in synthetic release | In PBS Utah's data |
 |---|---|---|---|
@@ -807,6 +990,9 @@ PBS export.
 | team_approach | `program` | blank | TV program tied to the donation, if any |
 | team_approach | `premium_1_code` ... `premium_6_name` (12 columns) | blank | Thank-you gift codes and names, up to 6 per payment |
 | team_approach | `constituent_id_3` ... `constituent_id_7` (5 columns) | blank | Further household members matched to the payment |
+| campaign_members | `campaign_name` | copy of `campaign_codes.campaign_name` | Name of the campaign; dictionary says it is also in `campaign_codes` |
+| campaign_members | `response_type` | `"Payment"` or blank (same as `responded`) | A response classification; values not documented; dictionary says "likely not useful" |
+| campaign_members | `indirect_response` | `"False"` | Yes/no: the constituent self-selected into the campaign instead of being solicited; often yes for general fiscal-year campaigns |
 
 ## Summary
 
