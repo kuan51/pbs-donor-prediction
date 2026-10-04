@@ -1,0 +1,439 @@
+---
+title: "PBS Utah Donor Prediction: Individual Exploratory Data Analysis"
+author: "Yutong He"
+date: "2026-10-03"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: false
+    embed-resources: true
+    theme: cosmo
+execute:
+  echo: true
+  warning: false
+  message: false
+  cache: false
+---
+
+```{r}
+#| label: setup
+library(DBI)
+library(duckdb)
+library(dplyr)
+library(ggplot2)
+library(knitr)
+library(scales)
+
+theme_set(theme_minimal(base_size = 12))
+options(scipen = 999, dplyr.summarise.inform = FALSE)
+
+# The repository-level _quarto.yml sets execute-dir: project, so these paths
+# work even though this notebook lives in team/yutong_he/.
+data_dir <- "data/r"
+required_files <- c(
+  "constituents_w_memberships.rds", "unite_payments.rds",
+  "team_approach_legacy_payments.rds", "soft_credits.rds",
+  "campaign_codes.rds", "campaign_members.rds", "passport_viewing.rds",
+  "cultivation.rds", "officer_portfolios.rds"
+)
+missing_files <- required_files[!file.exists(file.path(data_dir, required_files))]
+if (length(missing_files) > 0) {
+  stop("Missing cleaned RDS files: ", paste(missing_files, collapse = ", "))
+}
+
+# Keep the cleaned tables in a named list so DuckDB can query them without
+# copying or changing the source .rds files.
+rds_tables <- setNames(
+  lapply(required_files, function(x) readRDS(file.path(data_dir, x))),
+  sub("\\.rds$", "", required_files)
+)
+
+# Keep the driver object alive for the full render. Closing the connection with
+# on.exit() inside a knitr setup chunk can invalidate it before later expressions
+# in the chunk are evaluated.
+duckdb_driver <- duckdb()
+con <- dbConnect(duckdb_driver, dbdir = ":memory:")
+
+for (table_name in names(rds_tables)) {
+  duckdb_register(con, table_name, rds_tables[[table_name]])
+}
+
+# Short SQL aliases used throughout the notebook.
+dbExecute(con, "CREATE OR REPLACE VIEW constituents AS SELECT * FROM constituents_w_memberships")
+dbExecute(con, "CREATE OR REPLACE VIEW payments AS SELECT * FROM unite_payments")
+dbExecute(con, "CREATE OR REPLACE VIEW legacy AS SELECT * FROM team_approach_legacy_payments")
+dbExecute(con, "CREATE OR REPLACE VIEW passport AS SELECT * FROM passport_viewing")
+dbExecute(con, "CREATE OR REPLACE VIEW portfolios AS SELECT * FROM officer_portfolios")
+```
+
+# 1. Introduction and problem framing
+
+PBS Utah wants to identify constituents who are likely to reach at least **$1,200 in recognized giving during a future fiscal year** so that limited fundraising capacity can be focused more effectively. The analytical target is binary: 1 when a constituent's positive direct payments plus positive soft credits reach $1,200 in the target fiscal year, and 0 otherwise. Fiscal years run from July through June.
+
+The intended unit of analysis is **one constituent in one target fiscal year**. Predictor variables must be based only on information available before that fiscal year. This timing rule is important because the same donor can appear in several years and because several constituent fields are current snapshots rather than historical measurements.
+
+All records are synthetic. The analysis demonstrates a reproducible approach and explores relationships built into the synthetic data; numerical effects should not be presented as estimates of real PBS Utah donor behavior.
+
+## Guiding questions
+
+1. What is the grain, coverage, and relationship of each table?
+2. How should payments and soft credits be cleaned and combined to construct the $1,200 target?
+3. How rare is the target, and how does the rate change under different eligible-population definitions?
+4. Does previous-year giving provide a strong signal for next-year target status?
+5. Do prior campaign response, Passport viewing, and pre-FY2021 legacy history add useful information?
+6. Which fields create leakage, double-counting, missing-data, or validation risks?
+7. What do the findings imply for feature engineering, validation, and evaluation metrics?
+
+# 2. Data inventory and structure
+
+```{r}
+#| label: data-inventory
+inventory <- tibble::tribble(
+  ~file, ~rows, ~grain, ~key_or_link,
+  "constituents_w_memberships.rds", 196167, "Constituent", "constituent_id",
+  "unite_payments.rds", 1722698, "Payment", "payment_id",
+  "team_approach_legacy_payments.rds", 1202857, "Legacy household gift", "ta_account_id; up to 2 constituent IDs",
+  "soft_credits.rds", 4066, "Soft credit", "credit_id (79 exact duplicates removed)",
+  "campaign_codes.rds", 29249, "Marketing code", "marketing_code",
+  "campaign_members.rds", 5233404, "Solicitation", "No unique row key",
+  "passport_viewing.rds", 444741, "Constituent-FY-genre", "constituent_id + fiscal_year + genre",
+  "cultivation.rds", 4000, "Donor-year assignment", "constituent_id + fiscal_year",
+  "officer_portfolios.rds", 8, "Officer portfolio", "portfolio_id"
+)
+kable(inventory, format.args = list(big.mark = ","))
+```
+
+The tables do not begin at the same grain. Payments, solicitations, and Passport genre records must be aggregated before they can be joined to a constituent-year modeling table. Joining raw one-to-many tables would multiply rows and inflate totals. The files used here are the team's typed, cleaned R objects; the cleaning notebook remains the source of truth for any future cleaning changes.
+
+# 3. Data quality and target construction
+
+## Payment and soft-credit checks
+
+```{r}
+#| label: payment-quality
+payment_quality <- dbGetQuery(con, "
+  SELECT COUNT(*) AS rows,
+         COUNT(DISTINCT payment_id) AS unique_payment_ids,
+         SUM((payment_amount = 0)::INTEGER) AS zero_amount_rows,
+         SUM((payment_amount < 0)::INTEGER) AS negative_amount_rows,
+         MIN(credit_date) AS first_date,
+         MAX(credit_date) AS last_date
+  FROM payments
+")
+
+soft_quality <- dbGetQuery(con, "
+  SELECT COUNT(*) AS rows,
+         COUNT(DISTINCT credit_id) AS unique_credit_ids,
+         79 AS exact_duplicates_removed_upstream,
+         SUM((credit_amount <= 0)::INTEGER) AS nonpositive_rows,
+         SUM((constituent_id IS NULL)::INTEGER) AS unlinked_rows
+  FROM soft_credits
+")
+
+kable(payment_quality)
+kable(soft_quality)
+```
+
+Payment IDs are unique, but 1,086 payment rows are zero or negative. The team cleaning step already removed 79 exact duplicate soft-credit rows and converted the `SYN-ORPHAN` placeholder to `NA`. I use only positive amounts. Unlinked soft credits cannot be assigned to a constituent and therefore cannot enter a constituent-level target.
+
+```{r}
+#| label: construct-target
+dbExecute(con, "
+  CREATE OR REPLACE TEMP TABLE payment_clean AS
+  SELECT DISTINCT payment_id, constituent_id, designation_detail_id,
+         credit_date, payment_amount,
+         CASE WHEN MONTH(credit_date) >= 7
+              THEN YEAR(credit_date) + 1
+              ELSE YEAR(credit_date) END AS fiscal_year,
+         tender_type, pledge_gift_type, gift_type, marketing_code
+  FROM payments
+  WHERE payment_amount > 0
+")
+
+dbExecute(con, "
+  CREATE OR REPLACE TEMP TABLE soft_clean AS
+  SELECT credit_id, designation_detail_id, constituent_id,
+         credit_amount, credit_date,
+         CASE WHEN MONTH(credit_date) >= 7
+              THEN YEAR(credit_date) + 1
+              ELSE YEAR(credit_date) END AS fiscal_year
+  FROM soft_credits
+  WHERE credit_amount > 0
+")
+
+dbExecute(con, "
+  CREATE OR REPLACE TEMP TABLE giving_year AS
+  WITH p AS (
+    SELECT constituent_id, fiscal_year,
+           SUM(payment_amount) AS hard_giving,
+           COUNT(*) AS payment_count,
+           COUNT(DISTINCT credit_date) AS gift_days
+    FROM payment_clean GROUP BY 1, 2
+  ),
+  s AS (
+    SELECT constituent_id, fiscal_year,
+           SUM(credit_amount) AS soft_giving,
+           COUNT(*) AS soft_credit_count
+    FROM soft_clean
+    WHERE constituent_id IS NOT NULL
+    GROUP BY 1, 2
+  )
+  SELECT COALESCE(p.constituent_id, s.constituent_id) AS constituent_id,
+         COALESCE(p.fiscal_year, s.fiscal_year) AS fiscal_year,
+         COALESCE(hard_giving, 0) AS hard_giving,
+         COALESCE(soft_giving, 0) AS soft_giving,
+         COALESCE(hard_giving, 0) + COALESCE(soft_giving, 0) AS recognized_giving,
+         COALESCE(payment_count, 0) AS payment_count,
+         COALESCE(gift_days, 0) AS gift_days,
+         COALESCE(soft_credit_count, 0) AS soft_credit_count,
+         ((COALESCE(hard_giving, 0) + COALESCE(soft_giving, 0)) >= 1200)::INTEGER AS target_flag
+  FROM p FULL JOIN s USING (constituent_id, fiscal_year)
+")
+```
+
+Soft credits are included in **recognized giving**, but they are not added to PBS Utah revenue. A payment to an organization and a soft credit to a person can describe the same underlying gift, so adding both as revenue would double count it.
+
+# 4. Target distribution and population definition
+
+```{r}
+#| label: target-by-year
+target_by_year <- dbGetQuery(con, "
+  SELECT fiscal_year, COUNT(*) AS active_donor_years,
+         SUM(target_flag) AS target_count,
+         AVG(target_flag) AS target_rate,
+         MEDIAN(recognized_giving) AS median_giving,
+         AVG(recognized_giving) AS mean_giving
+  FROM giving_year
+  WHERE fiscal_year BETWEEN 2021 AND 2026
+  GROUP BY 1 ORDER BY 1
+")
+
+kable(target_by_year, digits = 4, format.args = list(big.mark = ","))
+
+ggplot(target_by_year, aes(factor(fiscal_year), target_rate)) +
+  geom_col(fill = "#3B82F6") +
+  scale_y_continuous(labels = percent_format(accuracy = 0.01)) +
+  labs(title = "$1,200 target rate among active givers",
+       x = "Fiscal year", y = "Target rate")
+```
+
+Only 86 to 132 active givers reach the threshold in any fiscal year. Even among people with positive recognized giving in that year, the target rate is only about 0.26% to 0.39%. The median annual recognized giving is approximately $60, so the target is located far into the upper tail.
+
+## Why the eligible population must be decided before modeling
+
+```{r}
+#| label: population-definition
+population_comparison <- dbGetQuery(con, '
+  WITH years AS (SELECT * FROM RANGE(2022, 2027) t(target_fy)),
+  panel AS (
+    SELECT c.constituent_id, y.target_fy
+    FROM constituents c CROSS JOIN years y
+  ),
+  x AS (
+    SELECT p.*,
+           COALESCE(g.target_flag, 0) AS target_flag,
+           (prev.constituent_id IS NOT NULL)::INTEGER AS prior_active
+    FROM panel p
+    LEFT JOIN giving_year g
+      ON g.constituent_id = p.constituent_id AND g.fiscal_year = p.target_fy
+    LEFT JOIN giving_year prev
+      ON prev.constituent_id = p.constituent_id AND prev.fiscal_year = p.target_fy - 1
+  )
+  SELECT prior_active, COUNT(*) AS rows, SUM(target_flag) AS targets,
+         AVG(target_flag) AS target_rate
+  FROM x GROUP BY 1 ORDER BY 1
+')
+kable(population_comparison, digits = 6, format.args = list(big.mark = ","))
+```
+
+Across FY2022-FY2026, 495 of 524 target cases (94.5%) had positive recognized giving in the prior year. Restricting the model to prior-year active donors raises the rate from roughly 0.05% in the full constituent panel to 0.31%, but it excludes 29 target cases. This is a business decision rather than a technical cleaning decision: the team should confirm whether the desired model ranks the full constituent base or focuses on upgrading/retaining active donors.
+
+## Soft credit changes the target substantially
+
+```{r}
+#| label: soft-credit-impact
+soft_impact <- dbGetQuery(con, "
+  SELECT fiscal_year, SUM(target_flag) AS targets,
+         SUM((hard_giving < 1200 AND recognized_giving >= 1200)::INTEGER) AS soft_credit_crossers,
+         SUM((hard_giving < 1200 AND recognized_giving >= 1200)::INTEGER) * 1.0 /
+           NULLIF(SUM(target_flag), 0) AS share_of_targets
+  FROM giving_year
+  WHERE fiscal_year BETWEEN 2021 AND 2026
+  GROUP BY 1 ORDER BY 1
+")
+kable(soft_impact, digits = 3)
+```
+
+In FY2022-FY2026, approximately 90%-94% of target cases crossed $1,200 only after soft credits were included; FY2021 was lower at 76%. Therefore, a model that uses direct payments alone would be answering a different business question. It also means that features describing past soft-credit relationships may be among the most important predictors.
+
+# 5. Previous-year giving behavior
+
+```{r}
+#| label: prior-giving
+prior_giving_bins <- dbGetQuery(con, "
+  WITH x AS (
+    SELECT p.constituent_id, p.fiscal_year, p.recognized_giving,
+           COALESCE(n.target_flag, 0) AS next_target
+    FROM giving_year p
+    LEFT JOIN giving_year n
+      ON n.constituent_id = p.constituent_id
+     AND n.fiscal_year = p.fiscal_year + 1
+    WHERE p.fiscal_year BETWEEN 2021 AND 2025
+  ),
+  b AS (
+    SELECT *,
+      CASE WHEN recognized_giving < 60 THEN '<$60'
+           WHEN recognized_giving < 120 THEN '$60-119'
+           WHEN recognized_giving < 300 THEN '$120-299'
+           WHEN recognized_giving < 600 THEN '$300-599'
+           WHEN recognized_giving < 1200 THEN '$600-1,199'
+           ELSE '$1,200+' END AS giving_bin,
+      CASE WHEN recognized_giving < 60 THEN 1
+           WHEN recognized_giving < 120 THEN 2
+           WHEN recognized_giving < 300 THEN 3
+           WHEN recognized_giving < 600 THEN 4
+           WHEN recognized_giving < 1200 THEN 5 ELSE 6 END AS bin_order
+    FROM x
+  )
+  SELECT giving_bin, bin_order, COUNT(*) AS rows,
+         SUM(next_target) AS next_targets,
+         AVG(next_target) AS next_target_rate
+  FROM b GROUP BY 1, 2 ORDER BY 2
+")
+
+kable(prior_giving_bins, digits = 4, format.args = list(big.mark = ","))
+
+ggplot(prior_giving_bins,
+       aes(reorder(giving_bin, bin_order), next_target_rate)) +
+  geom_col(fill = "#0F766E") +
+  scale_y_continuous(labels = percent_format(accuracy = 0.1)) +
+  labs(title = "Next-year target rate by prior-year recognized giving",
+       x = "Prior-year recognized giving", y = "Next-year target rate") +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+Prior-year recognized giving is the clearest relationship found in this EDA. The next-year target rate is 43.6% for prior-year target donors and 12.9% for donors in the $600-$1,199 range, compared with well below 1% for lower giving groups. This suggests that amount, prior target status, recency, frequency, and soft-credit history should be central features. The relationship is predictive rather than causal.
+
+# 6. Campaign history
+
+```{r}
+#| label: campaign-history
+dbExecute(con, "
+  CREATE OR REPLACE TEMP TABLE campaign_year AS
+  SELECT constituent_id,
+         CASE WHEN MONTH(CAST(campaign_start_date AS DATE)) >= 7
+              THEN YEAR(CAST(campaign_start_date AS DATE)) + 1
+              ELSE YEAR(CAST(campaign_start_date AS DATE)) END AS fiscal_year,
+         COUNT(*) AS solicitations,
+         COUNT(DISTINCT marketing_code) AS distinct_codes,
+         SUM(responded::INTEGER) AS responses,
+         MAX(responded::INTEGER) AS any_response
+  FROM campaign_members GROUP BY 1, 2
+")
+
+campaign_result <- dbGetQuery(con, "
+  WITH x AS (
+    SELECT c.*, COALESCE(g.target_flag, 0) AS next_target
+    FROM campaign_year c
+    LEFT JOIN giving_year g
+      ON g.constituent_id = c.constituent_id
+     AND g.fiscal_year = c.fiscal_year + 1
+    WHERE c.fiscal_year BETWEEN 2021 AND 2025
+  )
+  SELECT any_response, COUNT(*) AS rows, SUM(next_target) AS next_targets,
+         AVG(next_target) AS next_target_rate
+  FROM x GROUP BY 1 ORDER BY 1
+")
+kable(campaign_result, digits = 5, format.args = list(big.mark = ","))
+```
+
+A prior-year campaign response is associated with a next-year target rate of 0.325%, compared with 0.093% for no response. However, `responded` is defined from a payment on the same marketing code in the same fiscal year. It can be used only after being lagged. Using target-year response would directly reveal target-year payment behavior and cause leakage. Campaign exposure counts also reflect PBS selection decisions and should not automatically be interpreted as the causal effect of solicitation.
+
+# 7. Passport viewing history
+
+```{r}
+#| label: passport-history
+dbExecute(con, "
+  CREATE OR REPLACE TEMP TABLE passport_year AS
+  SELECT constituent_id, fiscal_year,
+         SUM(titles_viewed) AS titles_viewed,
+         COUNT(*) AS genres_viewed,
+         AVG(mean_percent_watched) AS avg_percent_watched
+  FROM passport GROUP BY 1, 2
+")
+
+passport_result <- dbGetQuery(con, '
+  WITH years AS (SELECT * FROM RANGE(2021, 2026) t(fiscal_year)),
+  panel AS (
+    SELECT c.constituent_id, y.fiscal_year
+    FROM constituents c CROSS JOIN years y
+  ),
+  x AS (
+    SELECT p.constituent_id, p.fiscal_year,
+           (v.constituent_id IS NOT NULL)::INTEGER AS passport_observed,
+           COALESCE(v.titles_viewed, 0) AS titles_viewed,
+           COALESCE(g.target_flag, 0) AS next_target
+    FROM panel p
+    LEFT JOIN passport_year v USING (constituent_id, fiscal_year)
+    LEFT JOIN giving_year g
+      ON g.constituent_id = p.constituent_id
+     AND g.fiscal_year = p.fiscal_year + 1
+  )
+  SELECT passport_observed, COUNT(*) AS rows,
+         SUM(next_target) AS next_targets,
+         AVG(next_target) AS next_target_rate,
+         AVG(titles_viewed) AS average_titles
+  FROM x GROUP BY 1 ORDER BY 1
+')
+kable(passport_result, digits = 5, format.args = list(big.mark = ","))
+```
+
+Observed prior-year Passport activity is associated with a next-year target rate of 0.155%, versus 0.042% when there is no observed Passport row. More titles also show a generally higher target rate. The missing state must be labeled **no observed Passport activity**, not **zero viewing**, because the table cannot distinguish no viewing from no linked account or no consent. Passport variables are therefore promising predictors, but missingness itself should be retained as a feature.
+
+# 8. Legacy history, cultivation, and constituent snapshot fields
+
+## Legacy payment history
+
+Legacy gifts are household-level records and may list multiple constituent IDs. Unpivoting the IDs and summing across people would duplicate household revenue. For predictive feature construction, the same household history may be attached to linked people, but it must not be used to calculate organization-wide revenue.
+
+In the data, 216,128 legacy rows have no primary constituent link, while 9,440 rows link to a second constituent. Having any linked pre-FY2021 legacy history is associated with a higher FY2021 target rate (0.103% versus 0.008%), making long-run tenure, historical frequency, and historical giving useful candidate features.
+
+## Cultivation and officer portfolios
+
+The cultivation table contains 4,000 selected donor-year assignments across FY2022-FY2025, including 3,008 contacted cases and 992 randomized holdouts. None of these selected donor-years reaches the $1,200 target in the same year, so this table does not directly separate target cases in the current synthetic release. It may still support a separate causal analysis of donation amount or retention, but it should not be treated as an ordinary pre-existing predictor without considering selection and treatment timing.
+
+## Snapshot leakage
+
+Current fields such as `Major Donor Class PBS Utah`, `Sustainer PBS Utah`, and age describe the end-of-extract snapshot. For example, every FY2026 record labeled Director or Broadcaster reaches the threshold, which shows that the field largely encodes the outcome. These variables must not be used to predict earlier fiscal years. If they are used at all, their availability date must match the prediction date.
+
+# 9. Updated problem framing and modeling implications
+
+The EDA sharpened the project in five ways:
+
+1. **The target population requires sponsor confirmation.** A full constituent model searches broadly but has an approximately 0.05% event rate. A prior-active-donor model captures 94.5% of observed targets and has a less extreme 0.31% rate, but it cannot discover all new target donors.
+2. **Soft credits define most target cases.** Target engineering and past soft-credit features must be validated carefully. Revenue and recognized giving must remain separate.
+3. **Historical giving dominates the initial signal.** Prior-year amount, distance from the $1,200 threshold, prior target status, frequency, recency, and consecutive giving years should be benchmark features.
+4. **Campaign and Passport data appear useful only with correct timing.** They should be aggregated to constituent-year and lagged one year. No Passport row should be represented with both a missingness flag and carefully interpreted zero-valued activity measures.
+5. **Random row splits are invalid.** Evaluation should use future fiscal years as test data or split by donor/household, keeping spouses together. Because the event is rare, accuracy is not informative; PR-AUC, precision/recall, lift, and precision at PBS Utah's outreach capacity are more appropriate.
+
+The first modeling benchmark should be a simple, leakage-safe historical-giving model. Additional campaign, Passport, legacy, and capacity-related features can then be added in blocks to test whether they improve out-of-time lift beyond giving history alone.
+
+# 10. Questions for the sponsor/instructor
+
+1. Should the scoring population include all constituents, only prior donors, or another solicitation-eligible group?
+2. Is the exact target recognized giving of at least $1,200, including soft credits, for every modeling use case?
+3. At what point in the fiscal year will scores be generated, and which source fields are available at that time?
+4. Should organization records and current major donors be excluded from the scoring population?
+5. Is the cultivation experiment intended for a separate causal question rather than the $1,200 classification target?
+6. Should spouses be scored separately but grouped during validation, or should giving be consolidated to a household level?
+
+# 11. AI use note
+
+I used ChatGPT/Codex to help inspect the repository, draft and debug R/SQL code, identify data-quality and leakage checks, and organize the notebook. I verified the numerical results by rerunning independent DuckDB queries, checking row counts and keys against the data dictionary, and reconciling target totals across fiscal years. I reviewed the analysis decisions and interpretations, and I will rerun the complete notebook in a clean R session before submission.
+
+```{r}
+#| label: cleanup
+#| include: false
+dbDisconnect(con, shutdown = TRUE)
+```
