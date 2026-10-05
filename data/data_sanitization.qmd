@@ -562,13 +562,21 @@ The synthetic release plants 36,044 defect rows in this file. The `payment_id` o
 one names its defect (`SYN-DEF-<defect>-<number>`; a real payment is `SYN-PAY-<number>`).
 Each is a copy of a real payment: it carries that payment's `opportunity_id` and matches
 it in every column except `payment_id` and the one field the defect breaks (checked
-below). Keeping a copy counts its payment twice.
+below).
 
 | Rule | Decision | Why |
 |---|---|---|
-| Copies with no donor (`SYN-DEF-unmatched_constituent`, 33,733 rows) | **Removed** | A copy of a real payment with `donor_id` replaced by `SYN-ORPHAN`. Kept, they add $433,233 of revenue that was never given. |
+| Copies with no donor (`SYN-DEF-unmatched_constituent`, 33,733 rows) | **Removed** | A copy of a real payment with `donor_id` replaced by `SYN-ORPHAN`. Kept, their $433,233 is counted on top of the identical payments they repeat (see Assumption). |
 | Copies with no campaign code (`SYN-DEF-unmatched_campaign`, 1,225 rows) | **Removed** | A copy of a real payment with `marketing_code` replaced by `SYN-ORPHAN`. Kept, they count $14,297 twice for the same donors. |
 | Zero-amount copies (`SYN-DEF-nonpositive_amount`, 1,086 rows) | **Removed** | A copy of a real payment with `payment_amount` set to 0. Kept, they add no dollars but give the donor an extra payment row. |
+
+**Assumption.** A copy with no donor is treated as the same payment recorded twice, not
+as a second payment from a donor who could not be matched. The check below proves that
+each such row is a copy. It cannot prove what the copy is meant to stand for. The data
+dictionary says every Unite donor link matches a constituent, which is why these rows are
+read as errors. If the data owner says they are extra payments, this rule has to change:
+keep those rows and turn their `SYN-ORPHAN` donor into `NA`. The other two kinds keep
+their donor, so they repeat a payment that donor already has.
 
 With the copies gone, every payment has a donor, a campaign code and a positive amount
 (checked below). `SYN-DEF` is a label of the synthetic generator. On data without it
