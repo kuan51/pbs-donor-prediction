@@ -542,40 +542,68 @@ Columns:
 
 | Column | Change | Why | How |
 |---|---|---|---|
-| `donor_id` | renamed to `constituent_id`; `"SYN-ORPHAN"` -> `NA`; stays text | Same key name as every other clean table. `SYN-ORPHAN` is a placeholder for "no matching constituent"; left as text it would group 33,733 payments into one fake donor. | `rename()`, `na_if()` |
+| `donor_id` | renamed to `constituent_id`; stays text | Same key name as every other clean table. The placeholder `SYN-ORPHAN` ("no matching constituent") appears only on planted copies, which are removed (see Rows). | `rename()` |
 | `designation_detail_id` | none (text) | An identifier with about 30,000 values. | - |
 | `credit_date` | text -> Date | Enables date math and fiscal-year calculation. | `as.Date()` |
 | `tender_type` | text -> factor | 8 fixed categories. `"Legacy"` (43% of rows) is a synthetic value that is not one of PBS Utah's tender types. | `factor()` |
 | `payment_amount` | text -> numeric | Money. Numeric rather than integer because real data has cents. | `as.numeric()` |
 | `pledge_gift_status` | **dropped** | Constant: `"Paid"` in every row. | `select()` |
 | `pledge_gift_type` | text -> factor | 2 fixed categories: `Recurring`, `Outright`. | `factor()` |
-| `opportunity_id` | none (text) | An identifier. | - |
+| `opportunity_id` | none (text) | An identifier, one per real payment. A planted copy carries the `opportunity_id` of the payment it copies. | - |
 | `payment_frequency` | **dropped** | Repeats `pledge_gift_type`: every `Recurring` row is `Monthly` and every `Outright` row is `Annual` (checked below). Two perfectly matched columns add nothing and cause trouble in models. | `select()` |
 | `gift_type` | text -> factor | 6 fixed categories. | `factor()` |
 | `campaign_name` | none (text) | Free text. | - |
-| `payment_id` | none (text) | The key. Unique in every row. | - |
-| `marketing_code` | `"SYN-ORPHAN"` -> `NA`; stays text | Placeholder for "no matching campaign code". Joins to `campaign_codes`. | `na_if()` |
+| `payment_id` | none (text) | The key. Unique in every row. Its prefix tells real payments (`SYN-PAY`) from planted copies (`SYN-DEF`). | - |
+| `marketing_code` | none (text) | Joins to `campaign_codes`. The placeholder `SYN-ORPHAN` ("no matching campaign code") appears only on planted copies, which are removed (see Rows). | - |
 
 Rows:
 
+The synthetic release plants 36,044 defect rows in this file. The `payment_id` of each
+one names its defect (`SYN-DEF-<defect>-<number>`; a real payment is `SYN-PAY-<number>`).
+Each is a copy of a real payment: it carries that payment's `opportunity_id` and matches
+it in every column except `payment_id` and the one field the defect breaks (checked
+below). Keeping a copy counts its payment twice.
+
 | Rule | Decision | Why |
 |---|---|---|
-| Orphan donors (`SYN-ORPHAN`) | Rows kept, ID set to `NA` | The payments are still revenue. `is.na(constituent_id)` finds them. |
-| Orphan marketing codes (`SYN-ORPHAN`) | Rows kept, code set to `NA` | The payment is real; only its campaign link is missing. |
-| Zero-amount rows (`payment_amount` = 0) | Kept as-is | They add nothing to a sum and stay visible. Filter `payment_amount > 0` when building the giving label. |
+| Copies with no donor (`SYN-DEF-unmatched_constituent`, 33,733 rows) | **Removed** | A copy of a real payment with `donor_id` replaced by `SYN-ORPHAN`. Kept, they add $433,233 of revenue that was never given. |
+| Copies with no campaign code (`SYN-DEF-unmatched_campaign`, 1,225 rows) | **Removed** | A copy of a real payment with `marketing_code` replaced by `SYN-ORPHAN`. Kept, they count $14,297 twice for the same donors. |
+| Zero-amount copies (`SYN-DEF-nonpositive_amount`, 1,086 rows) | **Removed** | A copy of a real payment with `payment_amount` set to 0. Kept, they add no dollars but give the donor an extra payment row. |
 
-No rows removed. Two columns removed.
+With the copies gone, every payment has a donor, a campaign code and a positive amount
+(checked below). `SYN-DEF` is a label of the synthetic generator. On data without it
+nothing is removed here, and those three checks stop the render if a payment lacks one
+of the three.
+
+36,044 rows removed. Two columns removed.
 
 ### Code
 
 ```{r}
 #| label: unite-clean
 unite_std <- standardize(unite_raw) |>
-  rename(constituent_id = donor_id) |>
-  mutate(
-    constituent_id = na_if(constituent_id, "SYN-ORPHAN"),
-    marketing_code = na_if(marketing_code, "SYN-ORPHAN")
-  )
+  rename(constituent_id = donor_id)
+
+# Planted copies: payment_id names the defect, opportunity_id points at the real payment.
+unite_copies <- unite_std |>
+  filter(str_starts(payment_id, "SYN-DEF-")) |>
+  mutate(defect = str_match(payment_id, "^SYN-DEF-(.+)-\\d+$")[, 2])
+unite_real <- unite_std |> filter(!str_starts(payment_id, "SYN-DEF-"))
+
+# Prove each one is a copy before removing it: exactly one real payment has its
+# opportunity_id, and the two differ only in payment_id and the field the defect breaks.
+broken_field <- c(unmatched_constituent = "constituent_id", unmatched_campaign = "marketing_code",
+                  nonpositive_amount = "payment_amount")
+compare_cols <- setdiff(names(unite_std), "payment_id")
+unite_twins  <- unite_real[match(unite_copies$opportunity_id, unite_real$opportunity_id), ]
+differs      <- unite_copies[compare_cols] != unite_twins[compare_cols]
+broken_at    <- cbind(seq_len(nrow(unite_copies)),
+                      match(broken_field[unite_copies$defect], compare_cols))
+stopifnot(
+  !anyDuplicated(unite_real$opportunity_id[unite_real$opportunity_id %in% unite_copies$opportunity_id]),
+  rowSums(differs) == 1,
+  differs[broken_at]
+)
 
 check_droppable(unite_std, "pledge_gift_status")
 
@@ -586,7 +614,7 @@ stopifnot(
   nrow(unite_pairs) == n_distinct(unite_std$payment_frequency)
 )
 
-unite_payments <- unite_std |>
+unite_payments <- unite_real |>
   select(-pledge_gift_status, -payment_frequency) |>
   mutate(
     credit_date    = as.Date(credit_date),
@@ -595,20 +623,38 @@ unite_payments <- unite_std |>
   )
 ```
 
-Rows touched by each row rule, by fiscal year (July-June). None were removed.
+Rows removed:
 
 ```{r}
-#| label: unite-rules
-unite_payments |>
-  mutate(fiscal_year = as.character(year(credit_date) + (month(credit_date) >= 7))) |>
+#| label: unite-removed
+unite_copies |>
+  mutate(field_that_differs = unname(broken_field[defect]),
+         value_in_the_copy  = as.matrix(unite_copies[compare_cols])[broken_at]) |>
+  group_by(defect, field_that_differs, value_in_the_copy) |>
+  summarise(rows_removed = n(), dollars_in_the_copies = sum(as.numeric(payment_amount)),
+            .groups = "drop") |>
+  kable(format.args = list(big.mark = ","),
+        caption = sprintf("unite_payments: %s planted copies removed, by defect",
+                          format(nrow(unite_copies), big.mark = ",")))
+
+unite_std |>
+  mutate(
+    fiscal_year = as.character(year(as.Date(credit_date)) + (month(as.Date(credit_date)) >= 7)),
+    defect      = coalesce(str_match(payment_id, "^SYN-DEF-(.+)-\\d+$")[, 2], "real"),
+    amount      = as.numeric(payment_amount)
+  ) |>
   group_by(fiscal_year) |>
   summarise(
-    rows             = n(),
-    donor_set_to_na  = sum(is.na(constituent_id)),
-    code_set_to_na   = sum(is.na(marketing_code)),
-    zero_amount_kept = sum(payment_amount == 0)
+    rows_as_read    = n(),
+    no_donor        = sum(defect == "unmatched_constituent"),
+    no_code         = sum(defect == "unmatched_campaign"),
+    zero_amount     = sum(defect == "nonpositive_amount"),
+    rows_kept       = sum(defect == "real"),
+    dollars_as_read = sum(amount),
+    dollars_kept    = sum(amount[defect == "real"])
   ) |>
-  kable(format.args = list(big.mark = ","))
+  kable(format.args = list(big.mark = ","),
+        caption = "unite_payments: rows and dollars before and after removing the copies, by fiscal year (July-June)")
 ```
 
 ### After
@@ -624,13 +670,17 @@ glimpse(unite_payments)
 ```{r}
 #| label: unite-checks
 stopifnot(
-  nrow(unite_payments) == nrow(unite_raw),
+  nrow(unite_payments) == nrow(unite_raw) - nrow(unite_copies),
   ncol(unite_payments) == ncol(unite_raw) - 2,
-  !anyDuplicated(unite_payments$payment_id)
+  !anyDuplicated(unite_payments$payment_id),
+  # with the copies gone, every payment has a donor, a campaign code and a positive amount
+  all(unite_payments$constituent_id %in% constituents$constituent_id),
+  all(unite_payments$marketing_code %in% campaign_codes$marketing_code),
+  all(unite_payments$payment_amount > 0)
 )
-check_no_new_na(unite_std, unite_payments)
+check_no_new_na(unite_real, unite_payments)
 finish("unite_payments", unite_raw, unite_payments)
-rm(unite_raw, unite_std)  # free memory before the next large table
+rm(unite_raw, unite_std, unite_real, unite_twins, differs)  # free memory before the next large table
 ```
 
 ## 7. team_approach_legacy_payments.csv
