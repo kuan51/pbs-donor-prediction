@@ -695,7 +695,8 @@ these columns and then sum `payment_amount`, the same gift is counted twice.
 :::
 
 `ta_account_id` is **not** a key: the data dictionary calls it a primary key, but one ID
-covers 1 to 13 payment rows. No column in this table identifies a row on its own.
+covers many payment rows. Once the planted copies are removed (see Rows), `source_code`
+identifies a row (checked below).
 
 ### Before
 
@@ -711,27 +712,42 @@ Columns:
 
 | Column | Change | Why | How |
 |---|---|---|---|
-| `ta_account_id` | none (text) | An identifier, not unique. Rows that link to no constituent start with `SYN-UNMATCHED`. | - |
+| `ta_account_id` | none (text) | An identifier, not unique. Planted copies start with `SYN-UNMATCHED` and are removed (see Rows). | - |
 | `gift_kind` | text -> factor | 2 fixed categories: `Sustaining`, `One-Time`. | `factor()` |
 | `gift_type` | text -> factor | 6 fixed categories. | `factor()` |
 | `gift_date` | text -> Date | Enables date math and fiscal-year calculation. Same type as `unite_payments.credit_date`. | `as.Date()` |
-| `source_code` | none (text) | An identifier. | - |
+| `source_code` | none (text) | The key once the copies are removed: unique in every row. A planted copy carries the `source_code` of the row it copies. | - |
 | `payment_amount` | text -> numeric | Money. Same type as `unite_payments.payment_amount`, so the two can be stacked. | `as.numeric()` |
 | `state` | text -> factor | 43 fixed categories. Uses the same levels as `constituents.address_state`. | `factor(levels = ...)` |
 | `zip` | none (text) | A code, not a quantity. | - |
 | `pledge_time` | **dropped** | An exact copy of `gift_date` in every row (checked below). | `select()` |
-| `constituent_id_1` | none (text) | An ID. Blank (18%) becomes `NA`. | - |
+| `constituent_id_1` | none (text) | An ID. Blank only on the planted copies, which are removed (see Rows), so every row has one. | - |
 | `constituent_id_2` | none (text) | An ID. Blank (99%) becomes `NA`. | - |
 | 13 constant columns: `activity_type`, `campaign`, `initiative`, `effort`, `segment`, `activity`, `program_source`, `city`, `payment_method`, `technique_trans`, `source_category`, `communication_method`, `communication_type` | **dropped** | Each holds one placeholder value in every row (`"M"`, `"Q"`, `"0000"`, `"00"`, `"000"`, `"A"`, `"SYN"`, `"Synthetic City"`, `"Synthetic"`). | `select()` |
 | 20 empty columns: `source_description`, `county`, `program`, `premium_1_code` ... `premium_6_name`, `constituent_id_3` ... `constituent_id_7` | **dropped** | Blank in every row. | `select()` |
 
 Rows:
 
+This file holds 216,128 rows with no constituent. Each has a `ta_account_id` that starts
+`SYN-UNMATCHED` and repeats a row that does have a constituent: it carries that row's
+`source_code` and matches it in every column except `ta_account_id` and the constituent
+IDs, which are blank (checked below).
+
 | Rule | Decision | Why |
 |---|---|---|
-| Rows that link to no constituent (`constituent_id_1` blank) | Kept; ID is `NA` | They still count in legacy revenue totals, and drop out of donor-level joins on their own. The README says such rows exist in PBS Utah's data too. |
+| Copies with no constituent (`ta_account_id` starts `SYN-UNMATCHED`, 216,128 rows) | **Removed** | Each repeats a row that has a constituent, with the constituent IDs blanked. Kept, their $6,299,033 is counted on top of the identical rows they repeat. They never reach a donor-level join, so no donor's history changes either way. |
 
-No rows removed. Thirty-four columns removed.
+**Assumption.** A row that repeats another row's `source_code`, date, amount, kind, type,
+state and zip is treated as the same gift recorded twice, not as a second gift. The data
+repo's README says that some legacy rows link to no constituent, as in the real data. It
+does not say whether those rows are extra gifts. If the data owner says they are, delete
+this rule and re-render.
+
+With the copies gone, every row has a constituent and `source_code` is unique (checked
+below). On data without `SYN-UNMATCHED` rows nothing is removed here, and those two
+checks stop the render if a row has no constituent or a `source_code` repeats.
+
+216,128 rows removed. Thirty-four columns removed.
 
 ### Code
 
@@ -752,7 +768,25 @@ ta_drop <- c(
 check_droppable(ta_std, ta_drop)
 stopifnot(identical(ta_std$pledge_time, ta_std$gift_date))
 
-team_approach_legacy_payments <- ta_std |>
+# Planted copies: ta_account_id starts SYN-UNMATCHED, source_code points at the real row.
+ta_copies <- ta_std |> filter(str_starts(ta_account_id, "SYN-UNMATCHED-"))
+ta_real   <- ta_std |> filter(!str_starts(ta_account_id, "SYN-UNMATCHED-"))
+
+# Prove each one is a copy before removing it: exactly one real row has its source_code,
+# the two match in every column except ta_account_id and the constituent IDs, and the
+# copy lists no constituent while the real row lists one.
+ta_id_cols   <- c("ta_account_id", paste0("constituent_id_", 1:7))
+ta_twins     <- ta_real[match(ta_copies$source_code, ta_real$source_code), ]
+same_or_both_blank <- function(a, b) (is.na(a) & is.na(b)) | (!is.na(a) & !is.na(b) & a == b)
+stopifnot(
+  !anyDuplicated(ta_real$source_code[ta_real$source_code %in% ta_copies$source_code]),
+  map_lgl(setdiff(names(ta_std), ta_id_cols),
+          \(col) all(same_or_both_blank(ta_copies[[col]], ta_twins[[col]]))),
+  is.na(ta_copies[paste0("constituent_id_", 1:7)]),
+  !is.na(ta_twins$constituent_id_1)
+)
+
+team_approach_legacy_payments <- ta_real |>
   select(-all_of(ta_drop), -pledge_time) |>
   mutate(
     across(c(gift_kind, gift_type), factor),
@@ -762,15 +796,33 @@ team_approach_legacy_payments <- ta_std |>
   )
 ```
 
-How the rows link to constituents. None were removed.
+Rows removed, and how the rows that are kept link to constituents:
 
 ```{r}
-#| label: ta-rules
+#| label: ta-removed
+ta_std |>
+  mutate(
+    fiscal_year = year(as.Date(gift_date)) + (month(as.Date(gift_date)) >= 7),
+    fiscal_year = if_else(fiscal_year < 1999, "1984-1998", as.character(fiscal_year)),
+    copy        = str_starts(ta_account_id, "SYN-UNMATCHED-"),
+    amount      = as.numeric(payment_amount)
+  ) |>
+  group_by(fiscal_year) |>
+  summarise(
+    rows_as_read    = n(),
+    copies_removed  = sum(copy),
+    rows_kept       = sum(!copy),
+    dollars_as_read = sum(amount),
+    dollars_kept    = sum(amount[!copy])
+  ) |>
+  kable(format.args = list(big.mark = ","),
+        caption = sprintf("team_approach_legacy_payments: %s planted copies removed, by fiscal year (July-June)",
+                          format(nrow(ta_copies), big.mark = ",")))
+
 team_approach_legacy_payments |>
   summarise(
-    rows                     = n(),
-    no_constituent_kept      = sum(is.na(constituent_id_1)),
-    one_constituent          = sum(!is.na(constituent_id_1) & is.na(constituent_id_2)),
+    rows_kept                = n(),
+    one_constituent          = sum(is.na(constituent_id_2)),
     two_constituents_spouses = sum(!is.na(constituent_id_2))
   ) |>
   kable(format.args = list(big.mark = ","))
@@ -791,16 +843,16 @@ glimpse(team_approach_legacy_payments)
 ta_ids <- na.omit(c(team_approach_legacy_payments$constituent_id_1,
                     team_approach_legacy_payments$constituent_id_2))
 stopifnot(
-  nrow(team_approach_legacy_payments) == nrow(ta_raw),
+  nrow(team_approach_legacy_payments) == nrow(ta_raw) - nrow(ta_copies),
   ncol(team_approach_legacy_payments) == ncol(ta_raw) - length(ta_drop) - 1,
   all(ta_ids %in% constituents$constituent_id),
-  # a second household member never appears without a first
-  !any(is.na(team_approach_legacy_payments$constituent_id_1) &
-       !is.na(team_approach_legacy_payments$constituent_id_2))
+  # with the copies gone, every row has a constituent and source_code is a key
+  !anyNA(team_approach_legacy_payments$constituent_id_1),
+  !anyDuplicated(team_approach_legacy_payments$source_code)
 )
-check_no_new_na(ta_std, team_approach_legacy_payments)
+check_no_new_na(ta_real, team_approach_legacy_payments)
 finish("team_approach_legacy_payments", ta_raw, team_approach_legacy_payments)
-rm(ta_raw, ta_std)
+rm(ta_raw, ta_std, ta_real, ta_twins)
 ```
 
 ## 8. campaign_members.csv
