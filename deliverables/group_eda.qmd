@@ -10,6 +10,7 @@ format:
     toc-location: left
     toc-title: "Contents"
     embed-resources: true
+  gfm: default
 execute:
   echo: false
   warning: false
