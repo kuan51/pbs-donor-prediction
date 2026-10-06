@@ -46,7 +46,7 @@ The nine clean tables
 
 Legacy payments (FY1984-FY2020) and Unite payments (FY2021-FY2026) are
 two recording systems with no overlap. Payment counts and months change
-at the switch; yearly totals carry across. Before FY1999 the records are
+at the switch; yearly totals continue across. Before FY1999 the records are
 thin. Giving per person per fiscal year has 572,487 rows.
 
 ## What we found
@@ -94,7 +94,7 @@ last three columns count soft credits and years above the range
 - A year above \$25,000 happens 0 to 4 times a year (32 person-years
   since FY1984) and is outside the range (Rex).
 
-### 2. Soft credits carry the range in the Unite years
+### 2. Soft credits decide the range in the Unite years
 
 - In FY2026 all 127 people in the range have a soft credit, and 120
   would be under \$1,200 without it (table above). Helen found that
@@ -137,7 +137,7 @@ switch year FY2020 left out)
   cases in FY2022-FY2026, 10 of them the organizations’ years; Rex: 480
   of 509 people in the range).
 - Beyond last year (Rex): at \$600-1,199, people who were in the range
-  in an earlier year reach it three to six times as often as people who
+  in an earlier year are in it the next year three to six times as often as people who
   never were. Of the 127 people in the FY2026 range, none is a
   first-time giver and 81 were in the range before.
 
@@ -179,7 +179,7 @@ switch year FY2020 left out)
   P07 (rollout FY2026) and P08 (no rollout year) never adopt in the data
   (Phan, Rex). Ian and Helen counted the totals: 3,008 contacted and 992
   held out of 4,000 rows.
-- In the selection year contacted and held-out people give alike: a
+- In the selection year contacted and held-out people give alike, with a
   median of \$250 in both groups, 51.1% and 51.4% at \$250 or more
   (Ian).
 - No selected person reaches \$1,200 in the selection year (Ian, Helen):
@@ -230,7 +230,7 @@ switch year FY2020 left out)
   and blank columns are dropped in cleaning. First recorded gifts pile
   up in FY1999 (Rex).
 
-## Where our numbers differ, and why
+## Differences between our numbers, and why
 
 | analysis | data_read | main_difference | effect |
 |:---|:---|:---|:---|
