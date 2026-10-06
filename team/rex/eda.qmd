@@ -29,16 +29,20 @@ drafted an R chunk, I ran it and read the output, and only then was a finding wr
 list of findings below grew this way, one round at a time. When a check gave a different
 answer, I rewrote the finding. Some checks changed the project:
 
-- **The copied Unite rows (finding 7).** A check for duplicate payments found 36,044 rows that
-  repeat a real payment with one field changed. We changed the cleaning notebook to remove
-  them (PR #3), not just this notebook.
+- **The duplicated rows (findings 7, 19, 43).** While I was performing the analysis, I
+  noticed that Claude was making assumptions about the duplicated data. As the data I am
+  working with is synthetic, I looked closer at those rows and found it is actually unclear
+  whether they are duplicates. They share the same values across many columns but lack the
+  IDs to link them for certain. They could be part of the synthetic generation, so how we
+  handle them needs to be clarified with Professor Webb. Until then, the findings label the
+  removal an assumption: PR #3 removes the Unite copies, draft PR #4 waits on the legacy ones,
+  and donor-level giving is the same either way (finding 19).
 - **`responded` is not a response (finding 45).** It looked like a predictor. A check showed it
   is computed from the same year's payments, so it restates the outcome. The same check on
   Passport rows and cultivation selection gave the same answer (findings 25, 32).
 - **Person, not household (Decisions).** Our business problem statement says household. I
   tested couples first (findings 58 to 62). Spouses give like strangers, and adding them
   together moves the $1,200 line in one household-year. So I chose the person.
-- [REX: add or swap in one example in your own words, e.g. a draft claim you rejected and why.]
 
 A conclusion that rests on reasoning rather than a direct count is labelled *inferred*.
 
