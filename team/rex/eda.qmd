@@ -15,12 +15,12 @@ execute:
 
 ## Purpose
 
-A first look at the nine clean tables in `data/r/`: their shape, how they connect, and
+A first look at the nine clean tables in `data/r/`: their rows and columns, how they connect, and
 what relates to giving. Only the clean tables are read. Definitions come from the data
 repo's `docs/student_data_dictionary_synthetic.md`; how each table was cleaned is in
 `data/data_sanitization.qmd`.
 
-## How this EDA was done
+## Working method
 
 I started with three questions: what one row of each table is, how the tables link, and
 what goes with a person being in the $1,200 to $25,000 range. I worked through them in
@@ -72,9 +72,9 @@ Added to as we go. Each one points to the section that shows the evidence.
 5. **The FY2021 system switch changes how gifts are recorded, not how much is given.**
    Real payment rows jump from 108,131 (FY2020) to 235,483 (FY2021). Legacy payments
    pile up from July to October; Unite payments are flat across the year. Payment
-   counts, kinds and months measure the system, not the donor. Yearly totals carry
+   counts, kinds and months measure the system, not the donor. Yearly totals continue
    across. ([Before and after the system switch](#before-and-after-the-system-switch),
-   [How a legacy year is made up](#how-a-legacy-year-is-made-up))
+   [Parts of a legacy year](#parts-of-a-legacy-year))
 
 6. **Links hold.** Every filled-in ID finds its match. The one exception is legacy
    `source_code`, which matches no campaign code, so legacy gifts cannot be tied to a
@@ -86,7 +86,7 @@ Added to as we go. Each one points to the section that shows the evidence.
    constituents table, which leave them out. The no-donor copies are treated as double
    counts too. That is an assumption, because they could be meant as extra anonymous
    payments.
-   Since PR #3 the clean table has 1,686,654 payments worth $19.6 million. The proof
+   Since PR #3 the clean table has 1,686,654 payments totalling $19.6 million. The proof
    that each row is a copy is in `data/data_sanitization.qmd`, section 6.
    ([Unite payments](#unite-payments))
 8. **Soft credits mirror organization payments.** The two organization records paid
@@ -163,7 +163,7 @@ Added to as we go. Each one points to the section that shows the evidence.
     pays the rest of the year in that one payment. In 71% of legacy sustainer-years the
     total less `Additional` gifts is 12 times the monthly amount. With those gifts counted
     in, it is 80.9% of legacy and 83.0% of Unite sustainer-years (finding 52).
-    ([How a legacy year is made up](#how-a-legacy-year-is-made-up))
+    ([Parts of a legacy year](#parts-of-a-legacy-year))
 21. **Giving carries smoothly across the switch.** 74.7% of FY2020 givers gave again in
     FY2021, against 72.5% the year before and 75.1% the year after, and 54.8% gave the
     same total. Retention climbs from 59% (FY2014) to 80% (FY2025). The $1,200 level is
@@ -195,7 +195,7 @@ Added to as we go. Each one points to the section that shows the evidence.
     points. For people who gave in all six years, the count of years with rows looks like
     six coin flips. A giver's year with no rows looks like chance.
     ([From one year to the next](#from-one-year-to-the-next))
-29. **The viewing values carry the giving level too.** About 5% of rows sit on a cap of
+29. **The viewing values encode the giving level too.** About 5% of rows sit on a cap of
     `titles_viewed` and about 5% on a floor of `mean_percent_watched`. The caps change
     with what the viewer gave that year: Drama stops at 43, 68 and 86 titles.
     ([The giving level is written into the values](#the-giving-level-is-written-into-the-values))
@@ -284,7 +284,7 @@ Added to as we go. Each one points to the section that shows the evidence.
 51. **A yearly total comes from a short menu.** 572,487 person-years sit on 395 distinct
     totals: 341 in legacy, 227 in Unite, 173 in both. A year with no monthly payments is a
     whole dollar from $5 to $74 or from $251 to $298, or exactly $250, $600, $1,200 or
-    $2,000, or above $2,000. It never lands in between. Every other total is a whole number
+    $2,000, or above $2,000. It is never in between. Every other total is a whole number
     of a sustainer's monthly amount. No total lies between $1,200 and $2,000, or between
     $10,000 and $25,422. ([The short menu of yearly totals](#the-short-menu-of-yearly-totals))
 52. **The total is set first and the payments are cut from it.** Above $20 a month, a
@@ -365,7 +365,7 @@ Added to as we go. Each one points to the section that shows the evidence.
     people who stop giving almost never do (3 of 70).
     ([Leaving $1,200 and coming back](#leaving-1200-and-coming-back))
 69. **Last year's level counts on top of this year's.** At $600-1,199 in FY2021-FY2024,
-    45.7% of those who were at $1,200 or more the year before reach it the next year,
+    45.7% of those who were at $1,200 or more the year before are at $1,200 or more again the next year,
     against 15.2% who were at the same level, 6.1% who came up from $250-599 and 3.9% from
     further below. ([The chance of $1,200 the next year](#the-chance-of-1200-the-next-year))
 70. **People who stopped giving come back at about 3% a year since FY2021, however long
@@ -382,15 +382,15 @@ Added to as we go. Each one points to the section that shows the evidence.
     ([Giving by age, gender, state and zip](#giving-by-age-gender-state-and-zip))
 72. **`Unknown` gender marks a first gift in the Unite years.** It is 4.6% to 23.3% of each
     first-gift year from FY1999 to FY2020, 62.5% in FY2021 and 68.7% to 73.1% after.
-    ([How the four fields were made](#how-the-four-fields-were-made))
+    ([Construction of the four fields](#construction-of-the-four-fields))
 73. **Age looks raised so that no one is under 18 at the first gift.** Taking age in year t as
     the end-of-data age minus (2026 - t), no regular constituent was under 18 at the first gift
     and 4,555 were exactly 18, in piles the size that raising every younger age would make
     (FY1999: 946 at 45, against 1,057). How ages were made is inferred.
-    ([How the four fields were made](#how-the-four-fields-were-made))
+    ([Construction of the four fields](#construction-of-the-four-fields))
 74. **A zip's form marks a never-giver.** All 339 `SYN-ND` zips end in 00 (a regular zip
     area's first three digits plus 00), and no regular zip does.
-    ([How the four fields were made](#how-the-four-fields-were-made))
+    ([Construction of the four fields](#construction-of-the-four-fields))
 75. **Constituent type differs by the era of the first gift too.** `Friends` are 64.0% of people
     who first gave before FY2014 and 0.0% of those who first gave from FY2021, and 85.2% of
     `SYN-ND`; `Donors` rise to 82.1%. Within an era the gap in ever being in the range is no
@@ -431,7 +431,7 @@ Added to as we go. Each one points to the section that shows the evidence.
     people whose credit came through `SYN-ORG-DAF` have a credit again the next year, against
     29.11% through `SYN-ORG-SOFT`. That the fund pays year after year is inferred.
     ([The gaps, cut by history and by year](#the-gaps-cut-by-history-and-by-year))
-83. **The tie between this year's and next year's total sits with sustainers.** The rank
+83. **The tie between this year's and next year's total comes from sustainers.** The rank
     correlation is 0.646 overall, 0.633 within sustainers and 0.079 within other givers. Pearson
     is 0.189, and 0.516 without the 10 person-years above $25,000. Every pair of measures above
     0.7 is built one from the other.
@@ -440,7 +440,7 @@ Added to as we go. Each one points to the section that shows the evidence.
 **Decisions**
 
 - **The giving unit is the person** (decided 2026-10-05). Each constituent's giving
-  stands alone; spouses are not added together. Couples give like strangers and
+  is counted on its own; spouses are not added together. Couples give like strangers and
   counting them together moves the $1,200 line in one household-year
   ([Households](#households), findings 58-62).
 - **The range is $1,200 or more and not above $25,000** (decided 2026-10-05). Exactly
@@ -668,7 +668,7 @@ unite_payments |>
         caption = "Recurring payments per donor per fiscal year, FY2022-FY2025")
 ```
 
-## 2. How the tables connect
+## 2. Links between the tables
 
 ### The keys
 
@@ -1002,7 +1002,7 @@ nothing about a constituent in earlier years.
 Quality notes:
 
 - `major_donor_class_pbs_utah` is 99.7% blank and `spouse_constituent_id` 91% blank. Both
-  blanks carry meaning: never a major donor, and no spouse on file.
+  blanks have a meaning: never a major donor, and no spouse on file.
 - `lifetime_uofu_fundraising` and `previous_fy_uofu_cash` are level codes (125, 425, 900,
   1500, 3500), not dollars.
 - `age` runs 25 to 95 with nothing missing; 95 is the top of the range, not a pile-up
@@ -1255,7 +1255,7 @@ c("gift_kind", "gift_type") |>
   kable(format.args = list(big.mark = ","), caption = "legacy payments: categories (rows with a constituent)")
 ```
 
-#### How a legacy year is made up
+#### Parts of a legacy year
 
 One row per giver (`constituent_id_1`) per fiscal year.
 
@@ -1464,7 +1464,7 @@ cm_rows |>
 ```
 
 A solicitation has no date of its own: `campaign_start_date` is always a July 1 and
-only marks the fiscal year. The IDs have four shapes and the codes one, and none carries
+only marks the fiscal year. The IDs have four formats and the codes one, and none has
 a planted-row label such as `SYN-DEF` or `SYN-UNMATCHED`. Volume more than doubles:
 504,933 rows to 41,992 constituents in FY2021, 1,124,627 rows to 101,978 in FY2026, with
 a dip in FY2025. The response rate falls from 2.10% to 1.14% in FY2024, mostly because
@@ -1676,7 +1676,7 @@ Giving of $1,200 or more is too rare to read by band: at most 184 person-years i
 Quality notes:
 
 - **No key and no contact date.** `campaign_start_date` is always July 1 of the fiscal
-  year. Nothing says when in the year someone was asked. No ID carries a planted label.
+  year. Nothing says when in the year someone was asked. No ID has a planted label.
 - **`responded` and `responded_date` are computed from the same year's payments.** All
   72,707 responses sit on a payment, about 21 times the chance number. They mark 4.29%
   of a sustainer's payment combinations and 16.05% of a one-time donor's.
@@ -1943,7 +1943,7 @@ pv_person |>
 
 Quality notes:
 
-- **Clean on the surface:** unique key, nothing missing, no zero or impossible values,
+- **Clean at first look:** unique key, nothing missing, no zero or impossible values,
   every viewer a known constituent. No planted or copied rows were found in the IDs or keys.
 - **Follows the same year's giving:** who has rows, and where the values stop, depend on
   what the person gave that fiscal year. Viewing set beside the same year's giving is circular.
@@ -1986,7 +1986,7 @@ after. `program_adopted` repeats `rollout_fy`: it is `TRUE` from the rollout yea
 Two portfolios adopt in each of FY2023, FY2024 and FY2025. P07 adopts in FY2026 and
 P08 never does. The rows stop at FY2025, so neither has an adopted year in this table.
 `selected` is always `TRUE` and `holdout` is always the opposite of `contacted`. So a
-row holds two facts: contacted or held out, and adopted or not.
+row has two facts: contacted or held out, and adopted or not.
 
 #### Who is selected
 
@@ -2114,7 +2114,7 @@ cu_sel |>
 ```
 
 The first five rows of a portfolio-year reach $1,200 the next year 28.1% of the time,
-the last 75 rows 1.5%. The order lines up with the past just as well: 20.0% of the
+the last 75 rows 1.5%. The order matches the past just as well: 20.0% of the
 first five gave $1,200 or more the year before, against 1.0% of the last 75. It looks
 like the order in which the generator picked people, strongest giving history first.
 That reading is inferred. Contact does not follow the order: 70% to 77% in every block.
@@ -2278,13 +2278,13 @@ planted row has no payment of its own to stand for.
 - **No recipient (79 rows, $30,768):** by the dictionary, the recipient could not be
   matched. Each matches exactly one real credit on organization, fund, date and amount.
   That could be chance (57 real credits share those fields with another), but the payment
-  count settles it: each is a second credit for a gift a person already holds.
+  count decides it: each is a second credit for a gift a person already holds.
 - **Zero amount (34 rows):** each matches exactly one real credit on recipient,
   organization, fund and date, and no two real credits share those. It is that credit
   again with the amount set to 0.
 
 Both kinds are left out from here on (`sc_real` holds the 3,953 real credits). No one's
-giving changes: one kind names no person and the other adds no dollars. What they are
+giving changes: one kind identifies no person and the other adds no dollars. What they are
 meant to stand for is a question for the data owner.
 
 #### Which gift goes through a sponsor
@@ -2509,7 +2509,7 @@ household_of <- function(id) unname(coalesce(pmin(id, spouse_of[id]), id))
 
 ### Yearly totals and giving levels
 
-How big a year of giving is, which level it sits on and what it is made of. The unit is a
+How big a year of giving is, which level it falls in and what it is made of. The unit is a
 person-year, FY1984-FY2026, organizations left out.
 
 ```{r}
@@ -2541,7 +2541,7 @@ lv_years <- bind_rows(lv_py, mutate(lv_py, fiscal_years = "All years")) |>
 kable(lv_years, format.args = list(big.mark = ","), caption = "Person-years, dollars and giving levels by fiscal year (in a single year a person-year is a giver)")
 ```
 
-`person_year` has 572,487 person-years worth $48,547,536. A year of giving is small: the
+`person_year` has 572,487 person-years totalling $48,547,536. A year of giving is small: the
 median is $60 in every year from FY2016 to FY2025, and from FY2014 on 91.6% to 94.0% of a
 year's givers are under $250 while 1.01% to 1.82% are at $600 or more, a flat share. The
 74 to 139 givers a year inside $1,200 to $25,000 and 0 to 4 above it repeat
@@ -2570,7 +2570,7 @@ tribble(
   kable(format.args = list(big.mark = ","), caption = "What is in person_year and what is not")
 ```
 
-The table adds up. People's payments ($17,829,077) plus the real soft credits ($1,802,435)
+In the table, people's payments ($17,829,077) plus the real soft credits ($1,802,435)
 are the Unite dollars of `person_year` ($19,631,512), and also every dollar in `unite_payments`,
 because the two organizations paid the same $1,802,435 that the credits hand on
 ([Soft credits mirror organization payments](#soft-credits-mirror-organization-payments)). Every
@@ -2659,9 +2659,9 @@ more, 2,185 and 336 end under $250; one is at $1,200 or more.
 
 An `Additional` gift does not sit on top of the year either: 12,989 of the 17,873 legacy
 sustainer-years with one still total exactly 12 times the monthly amount with the gift
-counted (Unite: 14,302 of 18,775); the gift sits on top of a 12 x total in only 66 legacy
+counted (Unite: 14,302 of 18,775); the gift comes on top of a 12 x total in only 66 legacy
 and 5 Unite years. The 80.9% and 83.0% of sustainer-years at 12 x count `Additional` gifts
-in; the 71% in [How a legacy year is made up](#how-a-legacy-year-is-made-up) takes them
+in; the 71% in [Parts of a legacy year](#parts-of-a-legacy-year) takes them
 out first. It looks as if the total is set first and the payments are cut from it (inferred).
 
 #### What a year at each level is made of
@@ -2930,7 +2930,7 @@ regular constituents (17,360 of 144,670). The $1,200 line is the same in every y
 FY2026 has 130 households against 129 people, and 128 against 127 inside $1,200 to $25,000
 ([Soft credits and the $1,200 line](#soft-credits-and-the-1200-line)), because one couple
 reaches $1,200 only when the two spouses are added. The $250 line moves more: 515
-household-years sit above the level of either spouse alone, 514 at $250-599 and 1 at
+household-years are above the level of either spouse alone, 514 at $250-599 and 1 at
 $1,200-1,999. FY2026 has 7,782 first-time households against 8,801 first-time givers, because
 a new giver's spouse often gave in an earlier year, and households give again the next year
 0.3 to 0.5 points more often than people (80.0% against 79.5% from FY2025), as they must: a
@@ -3232,7 +3232,7 @@ dm_p  <- function(p) map_chr(p, \(x) if (is.na(x)) "" else format.pval(x, digits
 dm_of <- function(hit) paste0(comma(sum(hit)), " (", percent(mean(hit), 0.01), ")")
 ```
 
-#### How the four fields were made
+#### Construction of the four fields
 
 ```{r}
 #| label: dm-fields
@@ -3250,7 +3250,7 @@ dm_all |> group_by(kind) |>
 
 `SYN-ND` ages are even, 682 to 799 people at each age; regular ages are not (next plot). Assuming age in
 year t is age minus (2026 - t), no regular constituent was under 18 at the first gift and 4,555 were
-exactly 18. All 339 `SYN-ND` zips end in 00, no regular zip does, and no zip holds both kinds: each `SYN-ND`
+exactly 18. All 339 `SYN-ND` zips end in 00, no regular zip does, and no zip has both kinds: each `SYN-ND`
 zip is a regular area's first three digits plus 00, the legacy `zip` form ([gift_type, state and zip](#gift_type-state-and-zip)).
 So a five-digit zip set beside ever giving restates the kind of constituent.
 
@@ -3370,7 +3370,7 @@ tibble(trait = c("ever in the range", "gave in FY2026", "gave in FY2026, shuffle
 
 Utah holds 80.6% of regular constituents and the median regular zip holds one person, so only Utah's zips
 are compared; an `observed` above most shuffles means zips differ more than random dealing. Being ever in the
-range spreads like chance (0.602 of shuffles reach it), though 442 people in 630 zips, under one per zip, can
+range spreads like chance (0.602 of shuffles are at least as large), though 442 people in 630 zips, under one per zip, can
 show only a large difference. FY2026 giving spreads a little more (0.011), but not inside each era (0.202):
 zips differ in their share of people who first gave from FY2021 (0.000), which ties zip to FY2026 giving (inferred).
 
@@ -3408,7 +3408,7 @@ Quality notes:
 - **`Unknown` gender marks a first gift in the Unite years:** 4.6% to 23.3% for each first-gift year from
   FY1999 to FY2020, 62.5% for FY2021 and 68.7% to 73.1% after; 11.2% of `SYN-ND`.
 - **A zip marks a never-giver:** all 339 `SYN-ND` zips are a regular zip area plus 00, and no five-digit zip
-  holds both kinds. The 630 Utah zips of regular constituents hold a median 91 people each.
+  has both kinds. The 630 Utah zips of regular constituents have a median of 91 people each.
 - **Big counts, thin cells.** A chi-square on 144,670 people flags small gaps, so the tables show the shares.
   The five largest states after Utah hold 5 to 15 people ever in the range and 2 to 4 in the FY2026 range.
 
@@ -3457,10 +3457,10 @@ gift; that year is part of the giving record, so this comparison is partly circu
 
 Quality notes:
 
-- **Type shifts before the switch:** the share of `Friends` by first-gift year falls through
+- **Type shifts before the switch:** the share of `Friends` by first-gift year falls during
   FY2017-FY2020 (38.8% to 9.6%) and is near zero from FY2021 (table), unlike `Unknown` gender,
   which steps at FY2021. That a generator set type from the year of the first gift is inferred.
-- **Thin types:** seven types hold fewer than 2,000 constituents each and are lumped into `Other`.
+- **Thin types:** seven types have fewer than 2,000 constituents each and are lumped into `Other`.
 
 ### Giving history and this year's giving
 
@@ -3667,10 +3667,10 @@ Quality notes:
 
 ### Measures from the year before, side by side
 
-The measures the data hold per person for one fiscal year (the parts of the year's giving,
+The measures the data have per person for one fiscal year (the parts of the year's giving,
 the organization that paid the soft credit, solicitations, Passport viewing, cultivation and
 the spouse's giving), set beside the same person's giving in the next. Age and gender are
-snapshots, shown for comparison. The unit is a person-year: a regular constituent who gave in
+snapshots, shown for comparison. The unit is a person-year, meaning a regular constituent who gave in
 fiscal year t-1, with t = FY2022 to FY2026, so the pairs run from FY2021-FY2022 to FY2025-FY2026.
 
 ```{r}
@@ -3838,10 +3838,10 @@ Pearson and rank part where the few largest totals, mostly credit, dominate: tot
 without the years above $25,000). Solicitation rows go with responses (0.524 in rank).
 
 Against the total in t, three of the four t-1 giving amounts pass 0.6 in rank (monthly 0.683,
-total 0.646, direct 0.637; soft 0.073). That sits with sustainers, who give again (92.1% against
+total 0.646, direct 0.637; soft 0.073). That comes from sustainers, who give again (92.1% against
 51.6%, first table) and often give the same total ([One year to the next, level by level](#one-year-to-the-next-level-by-level)):
 total against total in t is 0.633 within sustainers and 0.079 within other givers. In Pearson the
-three sit at 0.135 to 0.239 because the 10 person-years above $25,000 dominate; without them total
+three are 0.135 to 0.239 because the 10 person-years above $25,000 dominate; without them total
 against total in t is 0.516. Solicitation rows and responses (0.137 and 0.122) relate to the total
 in t only through the kind of giver: within each kind both are within 0.02 of zero. Viewing, age
 and the spouse's total are within 0.02 of zero overall (the range is 0.3% of the base, too few
@@ -3856,7 +3856,7 @@ Quality notes:
   (finding 32: 3,999 of 4,000 rows gave that year, none $1,200 or more).
 - **One base:** people who gave in t-1 hold 480 of the 509 person-years in the range in t.
 - **One amount:** the $600-1,199 column is exactly $600 in 1,326 of its 1,327 person-years, with
-  167 in the range; several cells hold fewer than 10.
+  167 in the range; several cells have fewer than 10.
 - **Cultivation covers t-1 = FY2022-FY2025 only.** For t = FY2022 it is "no data", not "not on the list".
 - **Flat rates:** the share who give in t is 92.0% to 92.2% at every monthly amount (p = 0.9221)
   and 77.2% to 78.5% at every value of Passport titles, percent watched, spouse and age (p = 0.3354
@@ -3912,19 +3912,19 @@ unit is the person and the range is $1,200 to $25,000 (Decisions, at the top).
 - **The target is rare.** A person-year in the range: 127 people in FY2026 (finding 13). Use
   PR-AUC and the share of real major donors at the top of the list, not accuracy.
 - **Leave out fields built from the outcome.** A field that is computed from the giving we are
-  trying to predict makes a model look better than it is (leakage). These are the six snapshot
+  trying to predict makes a model look better than it is (leakage). They include the six snapshot
   constituent columns (finding 12), and same-year solicitations, `responded`, Passport rows and
   cultivation selection (findings 25, 32, 44, 45). Same-year soft credits are part of the
   target total (finding 38).
 - **Start from last year's giving.** The level of the year before, mainly $600-1,199 (finding
   63), and earlier years in the range (finding 76) carry most of the signal.
-- **Three more measures from the year before:** cultivation contact, a `SYN-ORG-DAF` credit, and
+- **Also from the year before:** cultivation contact, a `SYN-ORG-DAF` credit, and
   no monthly payments (findings 81, 82).
 - **Demographics add little.** Age, gender, state and zip add little once the year of the first
   gift is known (findings 71 to 75).
 - **The unit is the person.** The group's problem statement says household; it should be
   updated, or the group should agree to keep households (findings 58 to 62).
-- **Watch the data.** The FY2021 system switch changes payment counts but not totals (finding
+- **Watch the data.** Payment counts change at the FY2021 system switch, but totals do not (finding
   5), and 113 planted soft-credit rows are still in the clean table (finding 43).
 
 **For the data owner**
@@ -3951,11 +3951,11 @@ result meant. The Decisions at the top are mine.
 2. Cross-check chunks work out a claim a second way. `lv-reconcile` shows that person-year
    totals add up to the payment tables to the dollar. `cm-response-check` shows that every
    response matches a payment. `gh-checks` re-tests the history measures. Shuffle tests
-   compare a pattern against chance (for example `cm-chance` and `hh-couples`).
+   compare a pattern against chance (`cm-chance` and `hh-couples`).
 3. I checked definitions against the student data dictionary and the cleaning notebook
    (`data/data_sanitization.qmd`).
 4. When a draft claimed more than a check showed, I rewrote or relabelled it. Claims that rest
    on reasoning are marked *inferred*. When a check contradicted a draft, the finding was
-   changed (see [How this EDA was done](#how-this-eda-was-done)).
+   changed (see [Working method](#working-method)).
 
 **Limits.** The data are synthetic. The open questions at the top wait on the data owner.
