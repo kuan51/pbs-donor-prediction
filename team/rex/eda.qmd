@@ -20,6 +20,28 @@ what relates to giving. Only the clean tables are read. Definitions come from th
 repo's `docs/student_data_dictionary_synthetic.md`; how each table was cleaned is in
 `data/data_sanitization.qmd`.
 
+## How this EDA was done
+
+I started with three questions: what one row of each table is, how the tables link, and
+what goes with a person being in the $1,200 to $25,000 range. I worked through them in
+rounds with Claude Code (see the [AI use note](#ai-use-note)). I asked a question, Claude Code
+drafted an R chunk, I ran it and read the output, and only then was a finding written. The
+list of findings below grew this way, one round at a time. When a check gave a different
+answer, I rewrote the finding. Some checks changed the project:
+
+- **The copied Unite rows (finding 7).** A check for duplicate payments found 36,044 rows that
+  repeat a real payment with one field changed. We changed the cleaning notebook to remove
+  them (PR #3), not just this notebook.
+- **`responded` is not a response (finding 45).** It looked like a predictor. A check showed it
+  is computed from the same year's payments, so it restates the outcome. The same check on
+  Passport rows and cultivation selection gave the same answer (findings 25, 32).
+- **Person, not household (Decisions).** Our business problem statement says household. I
+  tested couples first (findings 58 to 62). Spouses give like strangers, and adding them
+  together moves the $1,200 line in one household-year. So I chose the person.
+- [REX: add or swap in one example in your own words, e.g. a draft claim you rejected and why.]
+
+A conclusion that rests on reasoning rather than a direct count is labelled *inferred*.
+
 ## Findings and open questions
 
 Added to as we go. Each one points to the section that shows the evidence.
@@ -3881,9 +3903,55 @@ unit is the person and the range is $1,200 to $25,000 (Decisions, at the top).
    and legacy (draft PR #4), 113 planted soft credits still in the clean table, an age floor of
    18 at the first gift and an FY1999 edge to the records (findings 7, 19, 43, 73, 80).
 
+**What this means for the model**
+
+- **The target is rare.** A person-year in the range: 127 people in FY2026 (finding 13). Use
+  PR-AUC and the share of real major donors at the top of the list, not accuracy.
+- **Leave out fields built from the outcome.** A field that is computed from the giving we are
+  trying to predict makes a model look better than it is (leakage). These are the six snapshot
+  constituent columns (finding 12), and same-year solicitations, `responded`, Passport rows and
+  cultivation selection (findings 25, 32, 44, 45). Same-year soft credits are part of the
+  target total (finding 38).
+- **Start from last year's giving.** The level of the year before, mainly $600-1,199 (finding
+  63), and earlier years in the range (finding 76) carry most of the signal.
+- **Three more measures from the year before:** cultivation contact, a `SYN-ORG-DAF` credit, and
+  no monthly payments (findings 81, 82).
+- **Demographics add little.** Age, gender, state and zip add little once the year of the first
+  gift is known (findings 71 to 75).
+- **The unit is the person.** The group's problem statement says household; it should be
+  updated, or the group should agree to keep households (findings 58 to 62).
+- **Watch the data.** The FY2021 system switch changes payment counts but not totals (finding
+  5), and 113 planted soft-credit rows are still in the clean table (finding 43).
+
 **For the data owner**
 
 The open questions at the top list what only the data owner can settle. The ones that change
 how findings read: whether the copied rows are repeats or extra anonymous gifts (table dollars,
 not person-level giving), whether the solicitation and cultivation tables were built after the
 year's giving was known, and whether credits from `SYN-ORG-DAF` recur by design.
+
+## AI use note
+
+**Tool.** Claude Code (Anthropic), used in a back-and-forth session.
+
+**What it did.** It wrote drafts of the R code in the chunks, and it drafted the finding text
+and summaries.
+
+**What I did.** I chose the questions, ran every chunk, read the output, and decided what each
+result meant. The Decisions at the top are mine.
+
+**How I checked the results.**
+
+1. I rendered the notebook again and checked each number in the text against the output of
+   its chunk.
+2. Cross-check chunks work out a claim a second way. `lv-reconcile` shows that person-year
+   totals add up to the payment tables to the dollar. `cm-response-check` shows that every
+   response matches a payment. `gh-checks` re-tests the history measures. Shuffle tests
+   compare a pattern against chance (for example `cm-chance` and `hh-couples`).
+3. I checked definitions against the student data dictionary and the cleaning notebook
+   (`data/data_sanitization.qmd`).
+4. When a draft claimed more than a check showed, I rewrote or relabelled it. Claims that rest
+   on reasoning are marked *inferred*. When a check contradicted a draft, the finding was
+   changed (see [How this EDA was done](#how-this-eda-was-done)).
+
+**Limits.** The data are synthetic. The open questions at the top wait on the data owner.
