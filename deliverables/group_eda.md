@@ -1,36 +1,51 @@
-# Exploratory Data Analysis: Group Summary
+# Exploratory Data Analysis
 Ian Christiansen, Helen He, Phan Chung, Rex Linder
 2026-10-06
 
-## About this summary
+## The question
 
-Each of us explored the synthetic PBS Utah data on our own. This page
-puts the findings in one place and names who reported each one. The
-first three tables are computed from the clean tables in `data/r` when
-the page renders; the last table’s numbers come from re-running each
-analysis on those tables and are typed in. Where our numbers differ, the
-last section says why. The full analyses:
+PBS Utah lost about \$230,000 a year in federal funding in 2026 and
+wants to find more donors who give **\$1,200 to \$25,000 in a fiscal
+year** (July to June), a range it struggles to reach
+(`deliverables/business_problem_statement.md`). This notebook is our
+joint exploration of the synthetic PBS Utah data for that question.
+Every number about the data is computed from the nine clean tables in
+`data/r` when the page renders; the few that are not name their source.
 
-- Ian Christiansen: `team/IanChristiansen/pbs_utah_eda.qmd` (R)
-- Helen He: `team/yutong_he/Yutong_He_Individual_EDA.qmd` (R with
-  DuckDB)
-- Phan Chung: `team/PhanChung/EDA_PhanC.ipynb` (Python)
-- Rex Linder: `team/rex/eda.qmd` (R)
+We count giving per **person** per fiscal year: a person’s own payments,
+plus soft credits, plus legacy gifts, with the two organization accounts
+and unlinked rows left out. The range includes exactly \$1,200 and
+excludes years above \$25,000. The problem statement speaks of
+households. We count people because couples in this data look like
+random pairs who give like strangers (section 8, inferred), and counting
+a couple as one household changes the yearly count in the range in 1 of
+the 13 years FY2014-FY2026, by at most 1 (FY2026: 128 households against
+127 people).
 
-The project asks who gives \$1,200 to \$25,000 in a fiscal year (July to
-June). This page counts giving per **person** per fiscal year: a
-person’s own payments, plus soft credits, plus legacy gifts, with the
-two organization accounts left out. The range includes exactly \$1,200
-and excludes years above \$25,000. The problem statement speaks of
-households; we count people because couples in this data look like
-random pairs who give like strangers (inferred), and counting a couple
-as one household changes the range in only one of the thirteen years
-FY2014-FY2026, by one household (FY2026: 128 households against 127
-people; finding 62 of Rex’s notebook).
+## In brief
+
+- People in the range are rare: 74 to 139 a year in FY2014-FY2026, or
+  0.25% to 0.63% of each year’s givers.
+- In the Unite years (FY2021-FY2026) most people in the range reach it
+  only with a soft credit. In FY2026, 120 of the 127 people in the range
+  would be under \$1,200 without one.
+- Last year’s giving goes with this year’s. In the Unite years 43.0% of
+  people in the range are in it again the next year, against 12.6% of
+  people at \$600-1,199 and 0.72% or less of people below \$600.
+- Many fields and tables are built from the same year’s giving.
+- Among people at \$600-1,199 the year before, solicitations, responses,
+  Passport viewing and a spouse’s giving show no gap beyond chance. The
+  cultivation list does.
+- Gender and constituent type go with the range mostly through the year
+  a person first gave. Within the same first-gift year, age, gender,
+  state and type show no gap beyond chance, and neither do Utah zips
+  within the same era.
+- The data hold copied and planted rows, and two recording systems that
+  meet between FY2020 and FY2021.
 
 ## The data
 
-| table                         |      rows | columns | fiscal_years  |
+| Table                         |      Rows | Columns | Fiscal years  |
 |:------------------------------|----------:|--------:|:--------------|
 | constituents_w_memberships    |   196,167 |      13 |               |
 | unite_payments                | 1,686,654 |      11 | FY2021-FY2026 |
@@ -45,226 +60,368 @@ people; finding 62 of Rex’s notebook).
 The nine clean tables
 
 Legacy payments (FY1984-FY2020) and Unite payments (FY2021-FY2026) are
-two recording systems with no overlap. Payment counts and months change
-at the switch; yearly totals continue across. Before FY1999 the records are
-thin. Giving per person per fiscal year has 572,487 rows.
+two recording systems with no overlap, and they record payments
+differently. Payment rows per payer change from 3.9 in FY2020 to 7.6 in
+FY2021, and 75.4% of legacy payment rows (FY2016-FY2020) fall in July to
+November, against 44.9% of Unite rows (FY2022-FY2025). Giving continues
+across the switch
+(<a href="#fig-years" class="quarto-xref">Figure 1</a>): 74.7% of FY2020
+givers gave again in FY2021, against 72.5% the year before and 75.1% the
+year after. Before FY1999 the records are thin: 62 people gave in
+FY1998, and FY1999 holds the first recorded gift of 17,218 people.
+Giving per person per fiscal year has 572,487 rows.
 
-## What we found
+<div id="fig-years">
 
-### 1. The range is rare, and yearly totals sit on fixed amounts
+<img src="group_eda_figures/fig-years-1.png"
+data-fig-alt="Two bar charts by fiscal year, FY1984 to FY2026: people who gave, and dollars given. Both are small before FY1999 and continue across the switch between FY2020 and FY2021."
+alt="Two bar charts by fiscal year, FY1984 to FY2026: people who gave, and dollars given. Both are small before FY1999 and continue across the switch between FY2020 and FY2021." />
 
-| fiscal_year | givers | median_total | people_in_range | share_in_range | with_a_soft_credit | only_with_the_credit | above_25000 |
-|:---|---:|---:|---:|:---|---:|---:|---:|
-| 2014 | 17,975 | 23 | 75 | 0.42% | 0 | 0 | 1 |
-| 2015 | 16,985 | 57 | 85 | 0.50% | 0 | 0 | 0 |
-| 2016 | 16,327 | 60 | 74 | 0.45% | 0 | 0 | 0 |
-| 2017 | 19,830 | 60 | 86 | 0.43% | 0 | 0 | 1 |
-| 2018 | 22,119 | 60 | 139 | 0.63% | 0 | 0 | 0 |
-| 2019 | 25,178 | 60 | 121 | 0.48% | 0 | 0 | 3 |
-| 2020 | 28,069 | 60 | 128 | 0.46% | 0 | 0 | 4 |
-| 2021 | 30,961 | 60 | 116 | 0.37% | 103 | 91 | 2 |
-| 2022 | 31,300 | 60 | 102 | 0.33% | 102 | 94 | 0 |
-| 2023 | 33,322 | 60 | 114 | 0.34% | 114 | 108 | 0 |
-| 2024 | 32,867 | 60 | 82 | 0.25% | 78 | 77 | 1 |
-| 2025 | 32,972 | 60 | 84 | 0.25% | 84 | 82 | 2 |
-| 2026 | 38,350 | 61 | 127 | 0.33% | 127 | 120 | 2 |
+Figure 1: People who gave and dollars given in each fiscal year. The
+dashed line marks the switch from legacy to Unite payments.
 
-Givers and people in the \$1,200 to \$25,000 range by fiscal year. The
-last three columns count soft credits and years above the range
+</div>
 
-- In FY2014-FY2026, 74 to 139 people a year are in the range, 0.25% to
-  0.63% of a year’s givers; 127 in FY2026. The median yearly total is
-  \$60 in every year from FY2016 to FY2025 (\$61 in FY2026). Ian, Helen
-  and Rex each found the target this rare (Ian: 632 donor-years at
-  \$1,200 or more in FY2021-FY2026, 0.32%; Helen: 0.26% to 0.39% a
-  year); Phan’s counts show it too (86 to 132 a year), though his rate
-  column prints as 0.00.
-- FY2026, the last year, is bigger: 16.3% more givers and 28.5% more
-  dollars than FY2025, and 127 people in the range against 84 (Rex).
-- Payments are small: the median Unite payment is \$6 (Phan, Rex). Of
-  the 383 payments of \$1,200 or more, 346 are the two organizations’
-  payments behind soft credits (Rex); a person’s own largest payment is
-  \$11,142 (Ian).
-- Yearly totals come from a short menu (Rex): a year without monthly
-  payments is a whole dollar from \$5 to \$74 or from \$251 to \$298,
-  exactly \$250, \$600, \$1,200 or \$2,000, or above \$2,000, and never
-  in between; most sustainer-years are a whole number of the monthly
-  amount. Every year between \$1,200 and \$1,999 is exactly \$1,200. Ian
-  saw these fixed totals as spikes in his histogram.
+## 1. The range is rare, and many yearly totals are fixed amounts
+
+We start with the outcome itself: how many people are in the range each
+year.
+
+| Fiscal year | Givers | Median yearly total | In the range | Share in the range | Above \$25,000 |
+|:---|---:|:---|---:|:---|---:|
+| FY2014 | 17,975 | \$23 | 75 | 0.42% | 1 |
+| FY2015 | 16,985 | \$57 | 85 | 0.50% | 0 |
+| FY2016 | 16,327 | \$60 | 74 | 0.45% | 0 |
+| FY2017 | 19,830 | \$60 | 86 | 0.43% | 1 |
+| FY2018 | 22,119 | \$60 | 139 | 0.63% | 0 |
+| FY2019 | 25,178 | \$60 | 121 | 0.48% | 3 |
+| FY2020 | 28,069 | \$60 | 128 | 0.46% | 4 |
+| FY2021 | 30,961 | \$60 | 116 | 0.37% | 2 |
+| FY2022 | 31,300 | \$60 | 102 | 0.33% | 0 |
+| FY2023 | 33,322 | \$60 | 114 | 0.34% | 0 |
+| FY2024 | 32,867 | \$60 | 82 | 0.25% | 1 |
+| FY2025 | 32,972 | \$60 | 84 | 0.25% | 2 |
+| FY2026 | 38,350 | \$61 | 127 | 0.33% | 2 |
+
+Givers and people in the \$1,200 to \$25,000 range by fiscal year
+
+- In FY2014-FY2026, 74 to 139 people a year are in the range, or 0.25%
+  to 0.63% of each year’s givers; 127 are in it in FY2026. The median
+  yearly total is \$60 in every year from FY2016 to FY2025 (\$61 in
+  FY2026).
+- FY2026, the last year, is larger: 16.3% more givers and 28.5% more
+  dollars than FY2025, and 127 people in the range against 84.
+- Payments are small: the median Unite payment is \$6. Of the 383
+  payments of \$1,200 or more, 346 are the two organizations’ payments
+  behind soft credits, and a person’s own largest Unite payment is
+  \$11,142.
+- Yearly totals come from a short list of amounts
+  (<a href="#fig-totals" class="quarto-xref">Figure 2</a>). Without
+  monthly payments, a total is a whole dollar amount from \$5 to \$74 or
+  from \$251 to \$298, exactly \$250, \$600, \$1,200 or \$2,000, or
+  above \$2,000, with 0 exceptions. Of sustainer-years, 93.4% are a
+  whole number of the monthly amount. Every total from \$1,200 to
+  \$1,999 is exactly \$1,200 (0 exceptions).
 - A year above \$25,000 happens 0 to 4 times a year (32 person-years
-  since FY1984) and is outside the range (Rex).
+  since FY1984) and is outside the range.
 
-### 2. Soft credits decide the range in the Unite years
+<div id="fig-totals">
 
-- In FY2026 all 127 people in the range have a soft credit, and 120
-  would be under \$1,200 without it (table above). Helen found that
-  about 90% to 94% of her target cases in FY2022-FY2026 reach \$1,200
-  only with the credit; her cases include the two organizations and a
-  stand-in donor made of copies, and for people in the range it is 92%
-  to 98% (table above).
-- Donor-years with no direct payment, giving only through a soft credit,
-  reach \$1,200 most often: 148 of 1,036 (14.3%) in FY2021-FY2026 (Ian).
-- A soft credit hands on a gift that one of the two organization
-  accounts paid. Their payments and the credits are the same \$1.8
-  million, so counting both double counts it (Helen, Rex).
-- Reaching the range in the Unite years is mostly a credit arriving, and
-  staying is the credit coming again (Rex). The credit is part of the
-  total, so this shows how a total is built.
+<img src="group_eda_figures/fig-totals-1.png"
+data-fig-alt="Spike chart of yearly totals, both axes on log scales. The most common totals are $5 and $60. The spikes at $600, $1,200 and $2,000 stand well above the totals near them, and totals above $2,000 are rare."
+alt="Spike chart of yearly totals, both axes on log scales. The most common totals are $5 and $60. The spikes at $600, $1,200 and $2,000 stand well above the totals near them, and totals above $2,000 are rare." />
 
-### 3. Giving one year goes with giving the next
+Figure 2: Every yearly total that occurs, and how many person-years have
+it (both axes on a log scale).
 
-| level          | Unite years, FY2021-FY2025 | legacy years, FY2014-FY2019 |
-|:---------------|:---------------------------|:----------------------------|
-| \$1-249        | 35 of 150,814 (0.02%)      | 20 of 110,253 (0.02%)       |
-| \$250-599      | 63 of 8,778 (0.72%)        | 45 of 6,575 (0.68%)         |
-| \$600-1,199    | 167 of 1,327 (12.58%)      | 164 of 1,001 (16.38%)       |
-| \$1,200-25,000 | 214 of 498 (42.97%)        | 391 of 580 (67.41%)         |
-| above \$25,000 | 1 of 5 (20.00%)            | 5 of 5 (100.00%)            |
+</div>
+
+## 2. Soft credits decide the range in the Unite years
+
+The fixed amounts tell us how a total is made. In the Unite years, the
+part that takes a total to \$1,200 or more is most often a soft credit.
+
+- In FY2026, 127 of the 127 people in the range have a soft credit, and
+  120 would be under \$1,200 without it. In each Unite year 78.4% to
+  97.6% of the people in the range reach it only with the credit
+  (<a href="#fig-credit" class="quarto-xref">Figure 3</a>).
+- Of person-years with a credit and no payment of their own, 145 of
+  1,036 (14.00%) are in the range (FY2021-FY2026), against 15.87% of
+  those with both and 0.01% of those with own payments only.
+- A soft credit passes on a gift that one of the two organization
+  accounts paid. Their payments total \$1,802,435 and the credits
+  \$1,802,435, so adding both counts the same gifts twice.
+- Of the 294 times a person enters the range in FY2022-FY2026 from under
+  \$1,200, 232 would reach \$1,200 on the change in their soft credit
+  alone. Of people in the range in FY2021-FY2025, 214 of 289 (74.0%)
+  with a credit the next year are in the range again, against 0 of 209
+  (0.0%) without one. The credit is part of the total, so this shows how
+  a total is built.
+
+<div id="fig-credit">
+
+<img src="group_eda_figures/fig-credit-1.png"
+data-fig-alt="Stacked bar chart, FY2014 to FY2026. Before FY2021 everyone in the range is there without a soft credit; in FY2021 most, and from FY2022 nearly all, are there only with one."
+alt="Stacked bar chart, FY2014 to FY2026. Before FY2021 everyone in the range is there without a soft credit; in FY2021 most, and from FY2022 nearly all, are there only with one." />
+
+Figure 3: People in the range by fiscal year: in it without the soft
+credit too, or only with it.
+
+</div>
+
+## 3. Giving one year goes with giving the next
+
+Next we look at where the people at each level are a year later.
+
+| This year’s level | Legacy years, FY2014-FY2019 | Unite years, FY2021-FY2025 |
+|:------------------|:----------------------------|:---------------------------|
+| \$1-249           | 20 of 110,253 (0.02%)       | 35 of 150,814 (0.02%)      |
+| \$250-599         | 45 of 6,575 (0.68%)         | 63 of 8,778 (0.72%)        |
+| \$600-1,199       | 164 of 1,001 (16.38%)       | 167 of 1,327 (12.58%)      |
+| \$1,200-25,000    | 391 of 580 (67.41%)         | 214 of 498 (42.97%)        |
+| above \$25,000    | 5 of 5 (100.00%)            | 1 of 5 (20.00%)            |
 
 In the range the next year, by this year’s level (person-years; the
 switch year FY2020 left out)
 
-- People in the range stay in it the next year 43.0% of the time in the
-  Unite years (67.4% in the legacy years). From \$600-1,199 it is 12.6%;
-  below \$600, under 1%. Helen found the same (43.6% and 12.9%). Ian’s
-  rates are higher (49.66% from \$1,200 or more, 14.8% from \$500-1,199)
-  because his table counts only people who also gave the next year: 435
-  of the 503 person-years at \$1,200 or more in FY2021-FY2025 did, and
-  his 216 repeats are 42.9% of all 503.
-- Over every constituent the rate is about 0.05% a year, against 0.31%
-  among people who gave the year before (Helen). About 94% of the people
-  at \$1,200 or more gave the year before (Helen: 495 of 524 target
-  cases in FY2022-FY2026, 10 of them the organizations’ years; Rex: 480
-  of 509 people in the range).
-- Beyond last year (Rex): at \$600-1,199, people who were in the range
-  in an earlier year are in it the next year three to six times as often as people who
-  never were. Of the 127 people in the FY2026 range, none is a
-  first-time giver and 81 were in the range before.
+- People in the range are in it again the next year 43.0% of the time in
+  the Unite years (67.4% in the legacy years). From \$600-1,199 it is
+  12.6%; below \$600, 0.72% or less.
+- Over every constituent, 0.05% are in the range in a year
+  (FY2022-FY2026), against 0.30% of people who gave the year before. Of
+  the person-years in the range in those years, 480 of 509 (94.3%)
+  follow a gift the year before.
+- Earlier years count too. Among people at \$600-1,199, those who were
+  in the range in some earlier year are in it the next year 3.4 to 5.7
+  times as often as people never in it (next years in FY2015-FY2020,
+  FY2021-FY2025 and FY2026). Of the 127 people in the FY2026 range, 0
+  are first-time givers and 81 were in the range before.
 
-### 4. Many fields are built from the same year’s giving
+## 4. Many fields are built from the same year’s giving
 
-- Six constituent fields restate giving through FY2026 (Rex):
-  `sustainer_pbs_utah`, `annual_giving_group`,
-  `major_donor_class_pbs_utah`, `lifetime_uofu_fundraising`,
-  `prospect_committed_giving_amount_uofu` and `previous_fy_uofu_cash`.
-  Ian, Helen and Phan each flagged `major_donor_class_pbs_utah` as an
-  end-of-data snapshot (Helen and Phan also `sustainer_pbs_utah` and
-  age), and Helen found it encodes the outcome: every FY2026
-  Director (66) and Broadcaster (63) gave \$1,200 or more that year.
-- `responded` in the campaign table is computed from payments on the
-  same code in the same year (Helen, Rex). Who has solicitation rows,
-  Passport rows or a cultivation row follows the same year’s giving
-  (Rex).
-- Payment counts measure the recording system, not the donor: most Unite
-  sustainers make 11 `Recurring` payments and one `Outright` payment a
-  year (Rex). Ian found the payment count’s relation to the target is
-  not steady.
+Several fields look like facts about a person but are computed from that
+person’s giving, much of it in the same year as the outcome.
 
-### 5. Solicitations, responses and Passport add little once last year’s giving is known
+| Rule | People it fits |
+|:---|:---|
+| `sustainer_pbs_utah` is TRUE exactly when the person made a monthly payment in FY2026 | 144,670 of 144,670 (100.00%) |
+| `prospect_committed_giving_amount_uofu` is 12 times the FY2026 monthly amount | 144,670 of 144,670 (100.00%) |
+| `annual_giving_group` is ND exactly when the person gave nothing in FY2026 | 144,670 of 144,670 (100.00%) |
+| `major_donor_class_pbs_utah` is Broadcaster or Director exactly when the person gave \$1,200 or more in FY2026 | 144,670 of 144,670 (100.00%) |
+| `major_donor_class_pbs_utah` is filled in exactly when the person gave \$1,200 or more in some year | 144,670 of 144,670 (100.00%) |
+| `previous_fy_uofu_cash` is the code of the person’s FY2025 giving level | 144,670 of 144,670 (100.00%) |
+| `lifetime_uofu_fundraising` is the codes of every year’s giving level, added up | 144,670 of 144,670 (100.00%) |
 
-- On their own, Passport viewing and campaign responses the year before
-  go with the target the next year (Helen: 0.155% against 0.042% with
-  and without Passport rows; 0.325% against 0.093% with and without a
-  response).
-- Among people at \$600-1,199 the year before, the level from which
-  people reach the range, solicitations, responses, Passport viewing and
-  a spouse’s giving show no gap beyond chance (Rex). Cultivation contact
-  does (section 6).
+Constituent fields against giving, for the 144,670 people who gave in
+some year (the two organizations and the never-givers marked SYN-ND left
+out)
 
-### 6. Cultivation is a designed experiment
+- The constituent table has 196,167 rows, one per constituent, so these
+  fields and `age` hold one value each, as of the end of the data rather
+  than for each year (data dictionary,
+  `docs/student_data_dictionary_synthetic.md` in the course data
+  repository).
+- 66 of the 66 Directors and 63 of the 63 Broadcasters gave \$1,200 or
+  more in FY2026.
+- `responded` in the campaign table is computed from payments: 72,707 of
+  the 72,707 responses have a payment by that person on that code in
+  that fiscal year, and 0 rows without a response do.
+- Having rows goes with giving in the same year. In FY2021-FY2026, 94.2%
+  of person-years with a gift have a solicitation row, against 29.2% of
+  person-years without one; for Passport viewing rows it is 52.2%
+  against 2.7%. 3,999 of the 4,000 cultivation rows are people who gave
+  in the year they were selected.
+- Payment counts describe the recording system: 72.2% of Unite
+  sustainer-years (FY2022-FY2025) have 11 `Recurring` payments and one
+  `Outright` payment. By the number of own Unite payments in a year, the
+  share in the range is highest with none (the credit-only person-years
+  of section 2) and does not rise with the count: at most 1.33% (2
+  payments) for any count from 1 to 15, and 0.10% at 12 payments, the
+  most common count (FY2021-FY2026).
 
-- Eight portfolios select 125 donors a year in FY2022-FY2025, and 94 are
-  contacted and 31 held out in every portfolio-year. Portfolios adopt
-  the program in stages, two each in FY2023, FY2024 and FY2025, while
-  P07 (rollout FY2026) and P08 (no rollout year) never adopt in the data
-  (Phan, Rex). Ian and Helen counted the totals: 3,008 contacted and 992
-  held out of 4,000 rows.
-- In the selection year contacted and held-out people give alike, with a
-  median of \$250 in both groups, 51.1% and 51.4% at \$250 or more
-  (Ian).
-- No selected person reaches \$1,200 in the selection year (Ian, Helen):
-  3,999 of the 4,000 selected rows gave that year, all under \$1,200
-  (Rex).
-- The next year, contacted people in adopted portfolios reach \$1,200
-  more often than held-out people (85 of 1,128, 7.5%, against 10 of 372,
-  2.7%, of whom 8 are in the range), and the gap rests on those few
-  held-out people (Rex). Among people at \$600 the year before, 20.8% of
-  contacted, 8.8% of held-out and 1.9% of unselected people are in the
-  range (Rex).
+## 5. Solicitations, responses and Passport add little once last year’s giving is known
 
-### 7. Who a person is goes with giving mostly through when they first gave
+On their own, Passport viewing and campaign responses go with the range
+the next year. Over every constituent in FY2022-FY2026, 0.152% of people
+with Passport rows the year before are in the range, against 0.040%
+without; with and without a response the year before, it is 0.306%
+against 0.039%.
 
-- Ian found that people of `Unknown` gender reach \$1,200 far less often
-  (0.09% against 0.45% and 0.42%), and that the `Friends` type reaches
-  it more often than `Donors` (0.61% against 0.15%).
-- Both fields mark when a person first gave (Rex): `Unknown` gender is
-  62.5% to 73.1% of each first-gift year from FY2021, against 4.6% to
-  23.3% for FY1999 to FY2020, and `Friends` are almost absent from
-  FY2021 on. Among people who first gave in the same year, age, gender,
-  state and type show no gap at the 5% level (the closest is age, p =
-  0.10), and zip none within the same era.
+At the level just below the range, these gaps are within chance. Among
+people at \$600-1,199 the year before, solicitations, responses,
+Passport viewing and a spouse’s giving show no gap beyond chance (p =
+0.12 to 0.88). The cultivation list does.
 
-### 8. Households and legacy gifts
+| Measure, the year before | In the range the next year, by group | p (Fisher’s exact test) |
+|:---|:---|:---|
+| Solicitation rows | 0: 6.2%; 1-5: 14.3%; 6-12: 10.0%; 13-24: 14.8%; 25 or more: 11.9% | 0.118 |
+| Responses | 0: 13.2%; 1 or more: 11.9% | 0.457 |
+| Passport titles viewed | no rows: 12.7%; 1-10: 9.0%; 11-30: 10.7%; 31-60: 13.0%; over 60: 16.5% | 0.632 |
+| Passport mean percent watched | no rows: 12.7%; up to 60%: 7.1%; 60-80%: 15.8%; over 80%: 11.2% | 0.202 |
+| Spouse | no spouse: 12.5%; spouse did not give: 13.9%; spouse gave: 12.2% | 0.882 |
+| Cultivation list | no list (FY2021): 13.8%; not on the list: 1.9%; held out: 8.8%; contacted: 20.8% | \< 0.001 |
+
+People at \$600-1,199 the year before (FY2021-FY2025): the share in the
+range the next year
+
+## 6. Cultivation is a designed experiment
+
+Cultivation is the one measure that still shows a gap, and its design
+lets us compare people who were selected the same way.
+
+- 8 portfolios each select 125 people a year in FY2022-FY2025: 94
+  contacted and 31 held out in every portfolio-year (3,008 contacted and
+  992 held out of 4,000 rows). Portfolios adopt the program in stages, 2
+  in FY2023, 2 in FY2024, 2 in FY2025; 2 never adopt in the data
+  (rollout years: FY2026 and none).
+- In the selection year contacted and held-out people give alike: a
+  median of \$250 and \$250, and 51.1% and 51.4% at \$250 or more. 3,999
+  of the 4,000 selected rows gave that year, and 0 reached \$1,200.
+- The next year, in adopted portfolios, 85 of 1,128 (7.5%) contacted
+  people are in the range, against 8 of 372 (2.2%) held-out people
+  (Fisher p = 0.00006). Only 8 held-out people are in the range, so the
+  size of the gap rests on a few people.
+- Among people at \$600-1,199 the year before (FY2022-FY2025), 20.8% of
+  contacted, 8.8% of held-out and 1.9% of people not on the list are in
+  the range the next year
+  (<a href="#fig-cultivation" class="quarto-xref">Figure 4</a>).
+
+<div id="fig-cultivation">
+
+<img src="group_eda_figures/fig-cultivation-1.png"
+data-fig-alt="Bar chart of three groups at $600-1,199: contacted, held out and not on the list. The share in the range the next year is highest for contacted people and lowest for people not on the list."
+alt="Bar chart of three groups at $600-1,199: contacted, held out and not on the list. The share in the range the next year is highest for contacted people and lowest for people not on the list." />
+
+Figure 4: People at \$600-1,199 the year before (FY2022-FY2025): share
+in the range the next year, by their place on the cultivation list.
+
+</div>
+
+## 7. Who a person is goes with giving mostly through when they first gave
+
+Gender and constituent type also go with the range, but both mark when a
+person first gave.
+
+- On their own they do. In FY2021-FY2026, 0.09% of person-years of
+  people with `Unknown` gender are in the range, against 0.44% (Female)
+  and 0.42% (Male); for `Friends` it is 0.61%, against 0.14% for
+  `Donors`.
+- Both fields mark the first-gift year
+  (<a href="#fig-firstgift" class="quarto-xref">Figure 5</a>). `Unknown`
+  gender is 4.6% to 23.3% of each first-gift year from FY1999 to FY2020
+  and 62.5% to 73.1% from FY2021 on. Of people who first gave from
+  FY2021, 16 of 36,117 (0.04%) are `Friends`, against 59,591 of 108,553
+  (54.9%) of those who first gave before.
+- Among people who first gave in the same year, age, gender, state and
+  type show no gap at the 5% level for ever being in the range, giving
+  in FY2026 or being in the range in FY2026 (Cochran-Mantel-Haenszel;
+  the lowest p is 0.10, for age). Utah zips show no gap within the same
+  era of first gift either (p = 0.22 for giving in FY2026, from 2,000
+  random deals).
+
+<div id="fig-firstgift">
+
+<img src="group_eda_figures/fig-firstgift-1.png"
+data-fig-alt="Line chart, first-gift years FY1999 to FY2026. The share with Unknown gender stays low through FY2020 and jumps to well over half from FY2021."
+alt="Line chart, first-gift years FY1999 to FY2026. The share with Unknown gender stays low through FY2020 and jumps to well over half from FY2021." />
+
+Figure 5: Share of people with Unknown gender, by the fiscal year of
+their first gift. The dashed line marks the switch to Unite.
+
+</div>
+
+## 8. Households and legacy gifts
+
+Couples matter because the problem statement counts households.
 
 - Couples look like random pairs inside a state (inferred) and give like
-  strangers (Rex).
-- A legacy gift lists at most two constituents, and the second is always
-  the first’s spouse (Rex). Phan counted seven `constituent_id` columns
-  in the raw file; five of them are always blank.
-- Helen found that any linked legacy history (before FY2021) goes with a
-  higher FY2021 rate (0.103% against 0.008%).
+  strangers. 28 couples share a zip code, against 26.2 if spouses were
+  paired at random within their state. In FY2014-FY2026 both spouses
+  gave in the same year 4,009 times, against 4,060.5 at random.
+- A legacy gift lists at most two constituents: 9,440 rows list a second
+  one, and in 9,440 of them it is the first’s spouse. The raw file’s
+  five other constituent ID columns are blank and were dropped in
+  cleaning (`data/data_sanitization.qmd`).
+- People who gave in the legacy years are in the range in FY2021 more
+  often: 0.102% against 0.006% of other constituents.
 
-### 9. Data quality
+## 9. Data quality
 
-- The raw Unite file holds 36,044 planted copies of real payments:
-  33,733 with no donor, 1,225 with an unknown code and 1,086 with a zero
-  amount. Ian and Phan found the rows with no donor, Phan the unknown
-  codes, and Ian and Helen the zero amounts; the clean table removes all
-  of them (PR \#3).
-- The legacy table holds 216,128 rows with no constituent (Helen, Phan),
-  each a copy of a real row (Rex). Draft PR \#4 removes them, pending
-  the data owner’s answer. Soft credits held 79 exact duplicate rows
-  (Ian, Phan; removed) and still hold 113 planted rows that drop out of
-  person-level giving (Rex).
-- Legacy `source_code` matches no campaign code (Phan, Rex). Constant
-  and blank columns are dropped in cleaning. First recorded gifts pile
-  up in FY1999 (Rex).
+Some rows are copies or planted, and they change counts if they are left
+in.
 
-## Differences between our numbers, and why
-
-| analysis | data_read | main_difference | effect |
-|:---|:---|:---|:---|
-| Ian | raw CSVs | Keeps 1,221 of the 1,225 no-code Unite copies (the other 4 are organization payments he leaves out); no \$25,000 cap; next-year rates counted only over people who gave again | Payment counts and some bins shift slightly; no \$1,200 count changes (632 at \$1,200 or more against 625 in the range). Next-year rates are higher (49.66% against 43.0%) because 68 of the 503 person-years at \$1,200 or more, whose person gave nothing the next year, are not in his base |
-| Helen | clean tables before PR \#3 | Old Unite table; the two organizations counted as donors; no \$25,000 cap | 3 extra donors a year at \$1,200 or more, none of them a person: one stand-in donor made of the copies, and the two organizations (86 to 132 against 82 to 127 people in the range) |
-| Phan | raw CSVs | Keeps the 33,733 no-donor copies (as one stand-in donor) and the 1,225 no-code copies; counts the two organizations as donors and their \$1.8 million twice; no \$25,000 cap | Unite totals \$447,530 higher (\$433,233 of no-donor and \$14,297 of no-code copies); 3 extra \$1,200 crossers a year (the stand-in and the two organizations) |
-| Rex | clean tables (current) | Person-level, organizations out, range capped at \$25,000 | The numbers on this page |
-
-The four analyses: what each read and how that moves its numbers
-
-None of these differences reverses a finding above. They move each
-year’s \$1,200 count by 0 to 5; Phan’s Unite totals are \$447,530 higher
-and count the organizations’ \$1.8 million twice; Ian’s next-year rates
-are higher because his base leaves out people who stopped giving. We
-re-ran each analysis’s key numbers on the current clean tables to find
-these causes.
+- Cleaning removed 36,044 planted copies of real Unite payments (33,733
+  with no donor, 1,225 with an unknown campaign code and 1,086 with a
+  zero amount) and 79 exact duplicate soft credits, and dropped constant
+  and blank columns. These counts come from `data/README.md`, since the
+  removed rows are no longer in the clean tables.
+- The legacy table holds 216,128 rows with no constituent; 216,128 of
+  them match a row with a constituent on source code, kind, type, date,
+  amount, state and zip. Draft PR \#4 removes them, pending the data
+  owner’s answer.
+- Soft credits hold 113 planted rows (79 with no recipient, 34 of \$0),
+  which drop out of giving per person.
+- No legacy `source_code` matches a campaign code (0 matching rows).
 
 ## Open questions for PBS Utah
 
-- Are the copied rows (Unite no-donor rows, legacy rows with no
+- Are the copied rows (Unite rows with no donor, legacy rows with no
   constituent) repeats of a gift, or meant as extra anonymous gifts?
 - Should the 113 planted soft-credit rows be dropped from the clean
   table?
 - Is the group of interest every constituent, or only people who gave
-  the year before? 480 of the 509 person-years in the range in
-  FY2022-FY2026 gave the year before (Helen, Rex).
+  the year before? In FY2022-FY2026, 480 of 509 (94.3%) person-years in
+  the range follow a gift the year before.
 - Were the solicitation and cultivation lists drawn before or after the
   year’s giving was known?
 - Do credits from `SYN-ORG-DAF` recur by design? Among people at
   \$600-1,199 with a credit, 62.9% of those whose credit came through it
-  get a credit again the next year, against 29.1% through `SYN-ORG-SOFT`
-  (Rex).
+  get a credit again the next year, against 29.1% through
+  `SYN-ORG-SOFT`.
 - Did the 17,218 people first recorded in FY1999 give earlier?
 
-The individual analyses also hold recommendations for the modeling phase
-(time-based validation, metrics for a rare outcome, which fields to
-leave out). This summary keeps to what the data show.
+## Appendix: how these numbers relate to the individual notebooks
+
+Each of us first explored the data in an individual notebook: Ian
+Christiansen and Phan Chung on the raw files, Helen He on an earlier
+version of the clean tables, and Rex Linder on the current ones. The
+numbers above are recomputed on the current clean tables, so some differ
+from the individual notebooks. The table lists what each analysis read
+and how that moves its numbers. None of these differences reverses a
+finding; they move each year’s count at \$1,200 or more by 0 to 5. The
+counts in this appendix come from re-running each analysis and are typed
+in, since this notebook does not load the raw files.
+
+| Analysis | Data read | Main difference | Effect on its numbers |
+|:---|:---|:---|:---|
+| Ian Christiansen | raw CSVs | Keeps 1,221 of the 1,225 no-code Unite copies (the other 4 are organization payments, left out); no \$25,000 cap; next-year rates counted only over people who gave again | Payment counts and some bins shift slightly; no \$1,200 count changes (632 at \$1,200 or more against 625 in the range). Next-year rates are higher (49.66% against 43.0%) because 68 of the 503 person-years at \$1,200 or more, whose person gave nothing the next year, are not in that base |
+| Helen He | clean tables before PR \#3 | Old Unite table; the two organizations counted as donors; no \$25,000 cap | 3 extra donors a year at \$1,200 or more, none of them a person: one stand-in donor made of the copies, and the two organizations (86 to 132 against 82 to 127 people in the range) |
+| Phan Chung | raw CSVs | Keeps the 33,733 no-donor copies (as one stand-in donor) and the 1,225 no-code copies; counts the two organizations as donors and their \$1.8 million twice; no \$25,000 cap | Unite totals \$447,530 higher (\$433,233 of no-donor and \$14,297 of no-code copies); 3 extra \$1,200 crossers a year (the stand-in and the two organizations) |
+| Rex Linder | clean tables (current) | Person-level, organizations out, range capped at \$25,000 | The numbers in this notebook |
+
+The four individual analyses: what each read and how that moves its
+numbers
+
+## Contributions
+
+- **Ian Christiansen** (`team/IanChristiansen/pbs_utah_eda.qmd`): data
+  quality on the raw files, the donor-year target and its distribution,
+  gender and constituent type, payment counts and sizes, cultivation,
+  and giving the year before.
+- **Helen He** (`team/yutong_he/Yutong_He_Individual_EDA.qmd`): the
+  target by year and which population to count, the effect of soft
+  credits, giving the year before, campaign and Passport history, legacy
+  history, cultivation and officer portfolios, and fields recorded at
+  the end of the data.
+- **Phan Chung** (`team/PhanChung/EDA_PhanC.ipynb`): the table
+  inventory, identifier, join and missing-value checks, payment and
+  soft-credit distributions, donor-year totals by fiscal year, campaign
+  and cultivation design, and an audit of keys, impossible values and
+  when each field is recorded.
+- **Rex Linder** (`team/rex/eda.qmd`): the links between the tables,
+  each table on its own, giving per person per year and its levels,
+  households, movement between levels, and what relates to giving.
+
+The individual notebooks also hold recommendations for the modeling
+phase (time-based validation, metrics for a rare outcome, fields to
+leave out). This notebook keeps to what the data show.
