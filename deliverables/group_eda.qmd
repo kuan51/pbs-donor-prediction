@@ -168,8 +168,8 @@ person_year |>
   `annual_giving_group`, `major_donor_class_pbs_utah`, `lifetime_uofu_fundraising`,
   `prospect_committed_giving_amount_uofu` and `previous_fy_uofu_cash`. Ian, Helen and Phan each
   flagged `major_donor_class_pbs_utah` as an end-of-data snapshot (Helen and Phan also
-  `sustainer_pbs_utah` and age), and Helen found it encodes the outcome: every FY2026 Director
-  (66) and Broadcaster (63) gave $1,200 or more that year.
+  `sustainer_pbs_utah` and age), and Helen found it encodes the outcome: every FY2026
+  Director (66) and Broadcaster (63) gave $1,200 or more that year.
 - `responded` in the campaign table is computed from payments on the same code in the same year
   (Helen, Rex). Who has solicitation rows, Passport rows or a cultivation row follows the same
   year's giving (Rex).
