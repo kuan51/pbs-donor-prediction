@@ -45,7 +45,7 @@ Table names: `officer_portfolios`, `cultivation`, `soft_credits`, `campaign_code
 - Blank cells are `NA`.
 - The constituent key is named `constituent_id` in every table (`constituent_id_1`, `constituent_id_2` in the legacy payments).
 - The placeholder `SYN-ORPHAN` (no matching constituent) is `NA`. Only 79 soft credits have it.
-- Columns that held one placeholder value or were empty in the synthetic data were dropped. They are listed in the notebook under "Dropped columns to re-evaluate on real data".
+- Columns that held one placeholder value or were empty in the synthetic data were dropped. They are listed in the notebook under "Dropped columns".
 - Rows were removed in two places only: 79 exact duplicate soft credits, and 36,044 planted copies of real Unite payments. Zero-amount soft credits, and legacy payments and soft credits with no constituent, were kept.
 
 ## Decisions by table

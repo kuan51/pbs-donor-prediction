@@ -1642,8 +1642,7 @@ solicited in one year only and never carry a payment, so they can never show a r
 They hold the largest campaigns: up to 7,359 rows on one code in a year, against 679.
 864 codes are never used. `campaign_name` is the code's number with other words in front.
 
-`communication_method` has eight values; `Legacy` and `Third Party` are not among the
-six in the reference dictionary. On solicitations it shows no pattern: 51.8% to 52.9% of
+`communication_method` has eight values. On solicitations it shows no pattern: 51.8% to 52.9% of
 the rows are on `Legacy` codes in every group of people under
 [Who is solicited](#who-is-solicited). On payments it is one fixed label per person:
 every person pays on codes of a single method, and only the two organizations pay on
@@ -2757,9 +2756,8 @@ gift "counts once, as that person's giving" (student dictionary). Legacy `ta_acc
 marked "(household)", a row "can list up to seven constituent IDs for one household gift",
 and the README warns: "If you unpivot those columns and then sum, you count the same gift
 several times." IDs 3 to 7 are blank in every row, so the clean table keeps two
-(`data/data_sanitization.qmd`, section 7). The reference soft-credit dictionary says a
-repeated designation ID "is likely a soft credit awarded to two spouses"; the student
-dictionary says: "No gift is credited to both spouses."
+(`data/data_sanitization.qmd`, section 7). The student dictionary says: "No gift is
+credited to both spouses."
 
 #### Who the couples are and how they give
 
