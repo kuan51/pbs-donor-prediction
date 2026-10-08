@@ -14,7 +14,7 @@ Current rules for this project. Edit in place when a rule changes.
 - Clean tables come only from `data/data_sanitization.qmd`, which writes `data/r/<table>.rds` (R) and `data/py/<table>.parquet` (Python). The two hold the same rows and columns.
 - To change how a column is cleaned, change that notebook and re-render. Do not patch an `.rds` or `.parquet` by hand.
 - Every cleaning change is listed in the notebook with why and how. Removed rows are counted, never dropped silently.
-- Columns that hold one placeholder value or are 100% blank in the synthetic data are dropped. Each one is listed in the notebook's "Dropped columns to re-evaluate on real data" table.
+- Columns that hold one placeholder value or are 100% blank in the synthetic data are dropped. Each one is listed in the notebook's "Dropped columns" table.
 - The constituent key is named `constituent_id` in every clean table (`constituent_id_1`, `constituent_id_2` in the legacy payments).
 
 ## Paths
