@@ -262,9 +262,9 @@ Columns:
 
 | Column | Change | Why | How |
 |---|---|---|---|
-| `Credit ID` -> `credit_id` | none (text) | An identifier. Unique once duplicates are removed. | - |
+| `Credit ID` -> `credit_id` | none (text) | An identifier. Unique once duplicates are removed. Its prefix tells real credits (`SYN-SC`) from planted copies (`SYN-DEF`). | - |
 | `Designation Detail ID` -> `designation_detail_id` | none (text) | An identifier with 1,256 values. | - |
-| `Soft Credit Constituent ID` -> `constituent_id` | renamed; `"SYN-ORPHAN"` -> `NA`; stays text | Same key name as the constituents table, so joins need no name mapping. `SYN-ORPHAN` is a placeholder for "no matching constituent", which is what `NA` means. | `rename()`, `na_if()` |
+| `Soft Credit Constituent ID` -> `constituent_id` | renamed; stays text | Same key name as the constituents table, so joins need no name mapping. The placeholder `SYN-ORPHAN` ("no matching constituent") appears only on planted copies, which are removed (see Rows). | `rename()` |
 | `hard_credit_org_id` | text -> factor | 2 fixed categories. | `factor()` |
 | `hard_credit_org_type` | text -> factor | 2 fixed categories. The recognition rule filters on this. | `factor()` |
 | `credit_gift_type` | **dropped** | Constant placeholder: `"Payment"` in every row. | `select()` |
@@ -277,16 +277,27 @@ Rows:
 | Rule | Decision | Why |
 |---|---|---|
 | Exact duplicate rows | **Removed** (one copy kept) | The copies match their original in all 9 columns, so no value is lost. The student data dictionary says to remove exact duplicates before summing. |
-| Zero-amount rows (`credit_amount` = 0) | Kept as-is | They add nothing to a sum and stay visible. Filter `credit_amount > 0` when building the giving label. |
-| Orphan recipients (`SYN-ORPHAN`) | Rows kept, ID set to `NA` | See `constituent_id` above. |
+| Copies with no recipient (`SYN-DEF-unmatched_constituent`, 79 rows) | **Removed** | A copy of a real credit with `constituent_id` replaced by `SYN-ORPHAN`. Kept, their $30,768 is counted on top of the identical credits they repeat. |
+| Zero-amount copies (`SYN-DEF-nonpositive_amount`, 34 rows) | **Removed** | A copy of a real credit with `credit_amount` set to 0. Kept, they add no dollars but give the recipient an extra credit row. |
+
+The synthetic release plants 113 defect rows in this file, named the same way as in
+`unite_payments` (`SYN-DEF-<defect>-<number>`; a real credit is `SYN-SC-<number>`). A
+soft credit has no pointer to the row it copies, so the proof below matches each planted
+row to a real credit on every column except `credit_id` and the one field the defect
+breaks, and stops the render if any planted row has no such twin. The data's author
+confirmed on October 8, 2026 (PR #4 comment) that these rows are copies, not credits.
+`SYN-DEF` is a label of the synthetic generator: on data without it nothing is removed
+here, and the two checks below stop the render if a credit has no recipient or no
+positive amount.
+
+113 rows removed, besides the duplicates. Two columns removed.
 
 ### Code
 
 ```{r}
 #| label: soft-credits-clean
 soft_std <- standardize(soft_raw) |>
-  rename(constituent_id = soft_credit_constituent_id) |>
-  mutate(constituent_id = na_if(constituent_id, "SYN-ORPHAN"))
+  rename(constituent_id = soft_credit_constituent_id)
 
 soft_drop <- c("credit_gift_type", "credit_type")
 check_droppable(soft_std, soft_drop)
@@ -294,7 +305,27 @@ check_droppable(soft_std, soft_drop)
 soft_dups  <- soft_std[duplicated(soft_std), ]  # the extra copy of each duplicated row
 soft_dedup <- distinct(soft_std)
 
-soft_credits <- soft_dedup |>
+# Planted copies: credit_id names the defect. Prove each one is a copy before removing it:
+# some real credit matches it on every column except credit_id and the field the defect breaks.
+soft_copies <- soft_dedup |>
+  filter(str_starts(credit_id, "SYN-DEF-")) |>
+  mutate(defect = str_match(credit_id, "^SYN-DEF-(.+)-\\d+$")[, 2])
+soft_real <- soft_dedup |> filter(!str_starts(credit_id, "SYN-DEF-"))
+soft_broken <- c(unmatched_constituent = "constituent_id", nonpositive_amount = "credit_amount")
+soft_has_twin <- function(copies, broken) {
+  by <- setdiff(names(soft_dedup), c("credit_id", broken))
+  nrow(semi_join(copies, soft_real, by = by)) == nrow(copies)
+}
+stopifnot(
+  nrow(soft_copies) == 0 || all(soft_copies$defect %in% names(soft_broken)),
+  soft_has_twin(filter(soft_copies, defect == "unmatched_constituent"), "constituent_id"),
+  soft_has_twin(filter(soft_copies, defect == "nonpositive_amount"), "credit_amount"),
+  all(soft_copies$constituent_id[soft_copies$defect == "unmatched_constituent"] == "SYN-ORPHAN"),
+  all(as.numeric(soft_copies$credit_amount[soft_copies$defect == "nonpositive_amount"]) == 0),
+  !any(soft_real$constituent_id == "SYN-ORPHAN")
+)
+
+soft_credits <- soft_real |>
   select(-all_of(soft_drop)) |>
   mutate(
     across(c(hard_credit_org_id, hard_credit_org_type), factor),
@@ -313,10 +344,12 @@ soft_dups |>
   kable(caption = sprintf("soft_credits: %d exact duplicate rows removed, by fiscal year (July-June)",
                           nrow(soft_dups)))
 
-tibble(
-  rule = c("Recipient SYN-ORPHAN set to NA (rows kept)", "Zero-amount rows (kept)"),
-  rows = c(sum(soft_raw$`Soft Credit Constituent ID` == "SYN-ORPHAN"), sum(soft_credits$credit_amount == 0))
-) |> kable()
+soft_copies |>
+  mutate(field_that_differs = unname(soft_broken[defect])) |>
+  group_by(defect, field_that_differs) |>
+  summarise(rows_removed = n(), dollars_in_the_copies = sum(as.numeric(credit_amount)), .groups = "drop") |>
+  kable(format.args = list(big.mark = ","),
+        caption = sprintf("soft_credits: %d planted copies removed, by defect", nrow(soft_copies)))
 ```
 
 ### After
@@ -332,11 +365,13 @@ glimpse(soft_credits)
 ```{r}
 #| label: soft-credits-checks
 stopifnot(
-  nrow(soft_credits) == nrow(soft_raw) - nrow(soft_dups),
+  nrow(soft_credits) == nrow(soft_raw) - nrow(soft_dups) - nrow(soft_copies),
   ncol(soft_credits) == ncol(soft_raw) - length(soft_drop),
-  !anyDuplicated(soft_credits$credit_id)
+  !anyDuplicated(soft_credits$credit_id),
+  !any(is.na(soft_credits$constituent_id)),
+  all(soft_credits$credit_amount > 0)
 )
-check_no_new_na(soft_dedup, soft_credits)
+check_no_new_na(soft_real, soft_credits)
 finish("soft_credits", soft_raw, soft_credits)
 ```
 

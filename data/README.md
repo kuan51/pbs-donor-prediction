@@ -44,9 +44,9 @@ Table names: `officer_portfolios`, `cultivation`, `soft_credits`, `campaign_code
 - Column names are `snake_case` (`Constituent ID` -> `constituent_id`).
 - Blank cells are `NA`.
 - The constituent key is named `constituent_id` in every table (`constituent_id_1`, `constituent_id_2` in the legacy payments).
-- The placeholder `SYN-ORPHAN` (no matching constituent) is `NA`. Only 79 soft credits have it.
+- The placeholder `SYN-ORPHAN` (no matching constituent) appears only on planted copies, which are removed. No clean table holds it.
 - Columns that held one placeholder value or were empty in the synthetic data were dropped. They are listed in the notebook under "Dropped columns".
-- Rows were removed in three places only: 79 exact duplicate soft credits, 36,044 planted copies of real Unite payments, and 216,128 copies of real legacy payments. Zero-amount soft credits and soft credits with no constituent were kept.
+- Rows were removed in three tables only: 79 exact duplicate and 113 planted soft credits, 36,044 planted copies of real Unite payments, and 216,128 copies of real legacy payments. The data's author confirmed on Oct 8, 2026 that every planted row is a copy, not a gift.
 
 ## Decisions by table
 
@@ -54,7 +54,7 @@ Table names: `officer_portfolios`, `cultivation`, `soft_credits`, `campaign_code
 |---|---|---|---|
 | `officer_portfolios` | 8 | 4 -> 4 | IDs to factor; `capacity`, `rollout_fy` to integer (`NA` = never treated) |
 | `cultivation` | 4,000 | 7 -> 7 | `synthetic_id` renamed `constituent_id`; `fiscal_year` integer; four flags to logical; `selected` kept (TRUE here, `NA` after a join means not selected) |
-| `soft_credits` | 4,145 -> 4,066 | 9 -> 7 | 79 duplicate rows removed; recipient renamed `constituent_id`; org ID and type to factor; amount numeric, date Date; `credit_gift_type`, `credit_type` dropped (constant) |
+| `soft_credits` | 4,145 -> 3,953 | 9 -> 7 | 79 duplicate rows and 113 planted copies of real credits removed (79 with no recipient, 34 with a zero amount), so every credit has a recipient and a positive amount; recipient renamed `constituent_id`; org ID and type to factor; amount numeric, date Date; `credit_gift_type`, `credit_type` dropped (constant) |
 | `campaign_codes` | 29,249 | 17 -> 3 | Only `marketing_code`, `campaign_name`, `communication_method` (factor) vary; 12 constant, 1 blank and 1 duplicate column dropped |
 | `constituents_w_memberships` | 196,167 | 22 -> 13 | State, giving group, gender, donor class, primary type to factor; age integer; three currency columns numeric; sustainer logical; 9 constant, blank or duplicate columns dropped; the 2 organization rows kept |
 | `unite_payments` | 1,722,698 -> 1,686,654 | 13 -> 11 | 36,044 planted copies of real payments removed (33,733 with no donor, 1,225 with no campaign code, 1,086 with a zero amount), so every payment has a donor, a campaign code and a positive amount; the no-donor copies are the same payment recorded twice (confirmed by the data's author, Oct 8, 2026); `donor_id` renamed `constituent_id`; `credit_date` Date; tender, pledge and gift type to factor; amount numeric; `pledge_gift_status` (constant) and `payment_frequency` (repeat of `pledge_gift_type`) dropped |
