@@ -94,9 +94,9 @@ The data does not say what it stands for.
 3. Were the `SYN-DEF` rows planted as a cleaning exercise? If so, could the Known issues section of the student data dictionary name them? It currently says "None at release," and line 21 lists only legacy rows and soft credits as unmatched links.
 4. If these rows are meant to be separate gifts, could a later release attach them to donors, or say that they should stay unlinked? That would let us test how much unlinked giving changes the target-range counts.
 
-## Answers (October 10, 2026)
+## Answers (October 8, 2026)
 
-Professor Webb answered on PR #4.
+Professor Webb answered on PR #4 (comment of October 8, 2026).
 In his words, the analysis "was correct on every point I checked."
 
 1. The `SYN-UNMATCHED` legacy rows "are copies of the linked rows that share their `source_code`. They are not separate gifts and are not part of any constituent's giving." Removing them, as PR #4 does, is consistent with that.

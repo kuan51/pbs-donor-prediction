@@ -571,7 +571,7 @@ below).
 | Zero-amount copies (`SYN-DEF-nonpositive_amount`, 1,086 rows) | **Removed** | A copy of a real payment with `payment_amount` set to 0. Kept, they add no dollars but give the donor an extra payment row. |
 
 **Confirmed by the data's author.** The check below proves that each such row is a copy.
-It cannot prove what the copy is meant to stand for, so on October 10, 2026 the data's
+It cannot prove what the copy is meant to stand for, so on October 8, 2026 the data's
 author was asked and confirmed (PR #4 comment): the no-donor copies are the same payment
 recorded twice, not a second payment from a donor who could not be matched. The other two
 kinds keep their donor, so they repeat a payment that donor already has.
@@ -745,7 +745,7 @@ IDs, which are blank (checked below).
 
 **Confirmed by the data's author.** A row that repeats another row's `source_code`, date,
 amount, kind, type, state and zip is the same gift recorded twice, not a second gift. The
-data's author confirmed this on October 10, 2026 (PR #4 comment): these rows are copies of
+data's author confirmed this on October 8, 2026 (PR #4 comment): these rows are copies of
 the linked rows that share their `source_code`, and they are not part of any constituent's
 giving.
 
