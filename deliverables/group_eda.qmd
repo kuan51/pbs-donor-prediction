@@ -1,0 +1,704 @@
+---
+title: "Exploratory Data Analysis"
+subtitle: "PBS Utah synthetic donor data, IS 6813-001 Group 4"
+author: "Ian Christiansen, Helen He, Phan Chung, Rex Linder"
+date: "2026-10-06"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    toc-location: left
+    toc-title: "Contents"
+    embed-resources: true
+  gfm: default
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(knitr)
+library(scales)
+# The markdown copy keeps its figures in their own folder: Quarto deletes group_eda_files/ after building the self-contained HTML.
+if (!knitr::is_html_output()) knitr::opts_chunk$set(fig.path = "group_eda_figures/")
+
+fy     <- function(d) year(d) + (month(d) >= 7)   # fiscal year, July to June, named for the year it ends
+is_org <- function(id) str_starts(id, "SYN-ORG")
+pct    <- function(x, accuracy = 0.1) percent(x, accuracy)
+n_of   <- function(hit, accuracy = 0.1) paste0(comma(sum(hit)), " of ", comma(length(hit)), " (", pct(mean(hit), accuracy), ")")
+span   <- function(x, f = comma) paste(f(min(x)), "to", f(max(x)))
+
+tables <- c("constituents_w_memberships", "unite_payments", "team_approach_legacy_payments", "soft_credits",
+            "campaign_members", "campaign_codes", "passport_viewing", "cultivation", "officer_portfolios")
+tbls <- map(set_names(tables), \(t) readRDS(file.path("data/r", paste0(t, ".rds"))))
+con <- tbls$constituents_w_memberships
+up  <- tbls$unite_payments
+lp  <- tbls$team_approach_legacy_payments
+sc  <- tbls$soft_credits
+cm  <- mutate(tbls$campaign_members, fiscal_year = fy(campaign_start_date))
+pv  <- tbls$passport_viewing
+cu  <- left_join(tbls$cultivation, tbls$officer_portfolios, by = "portfolio_id")
+spouse_of   <- set_names(con$spouse_constituent_id, con$constituent_id)
+regular     <- filter(con, !is_org(constituent_id), !str_starts(constituent_id, "SYN-ND"))   # SYN-ND constituents never gave
+real_credit <- str_starts(sc$credit_id, "SYN-SC-")                                         # the other soft credits are planted rows
+
+# Giving per person per fiscal year: positive payments, soft credits and legacy gifts (under constituent_id_1), with the
+# two organizations and unlinked rows left out. `soft` is the soft-credit part of the total, `monthly` a sustainer's
+# monthly amount (0 for everyone else), `ranges_before` the person's years in the range before this one.
+person_year <- bind_rows(
+  up |> transmute(constituent_id, fiscal_year = fy(credit_date), amount = payment_amount, is_soft = FALSE, is_monthly = pledge_gift_type == "Recurring"),
+  sc |> transmute(constituent_id, fiscal_year = fy(credit_date), amount = credit_amount, is_soft = TRUE, is_monthly = FALSE),
+  lp |> transmute(constituent_id = constituent_id_1, fiscal_year = fy(gift_date), amount = payment_amount, is_soft = FALSE, is_monthly = gift_kind == "Sustaining")
+) |>
+  filter(!is.na(constituent_id), !is_org(constituent_id), amount > 0) |>
+  summarise(total = sum(amount), soft = sum(amount[is_soft]), monthly = max(0, amount[is_monthly]), .by = c(constituent_id, fiscal_year)) |>
+  arrange(constituent_id, fiscal_year) |>
+  mutate(in_range = between(total, 1200, 25000), first_fy = ave(fiscal_year, constituent_id, FUN = min),
+         ranges_before = ave(as.integer(in_range), constituent_id, FUN = cumsum) - in_range)
+
+# The same person's total or soft credit in another year, 0 if they gave nothing that year.
+py_key  <- paste(person_year$constituent_id, person_year$fiscal_year)
+in_year <- function(col, id, year) coalesce(person_year[[col]][match(paste(id, year), py_key)], 0)
+person_year <- person_year |>
+  mutate(last_total = in_year("total", constituent_id, fiscal_year - 1), last_soft = in_year("soft", constituent_id, fiscal_year - 1),
+         next_total = if_else(fiscal_year < 2026, in_year("total", constituent_id, fiscal_year + 1), NA),
+         next_soft = in_year("soft", constituent_id, fiscal_year + 1), next_in_range = between(next_total, 1200, 25000))
+```
+
+```{r}
+#| label: compute-target
+# The data and section 1: givers, dollars and the range by fiscal year.
+years_of <- list(unite_payments = fy(up$credit_date), team_approach_legacy_payments = fy(lp$gift_date), soft_credits = fy(sc$credit_date),
+                 campaign_members = cm$fiscal_year, passport_viewing = pv$fiscal_year, cultivation = cu$fiscal_year)
+fy_span <- function(x) paste0("FY", min(x), "-FY", max(x))
+by_fy <- person_year |> summarise(givers = n(), dollars = sum(total), first_time = sum(fiscal_year == first_fy), .by = fiscal_year) |> arrange(fiscal_year)
+of_fy <- function(col, y) by_fy[[col]][match(y, by_fy$fiscal_year)]
+rows_per_payer <- bind_rows(
+  up |> filter(!is_org(constituent_id)) |> transmute(constituent_id, fiscal_year = fy(credit_date)),
+  lp |> filter(!is.na(constituent_id_1), payment_amount > 0) |> transmute(constituent_id = constituent_id_1, fiscal_year = fy(gift_date))
+) |> summarise(rows = n() / n_distinct(constituent_id), .by = fiscal_year)
+per_payer <- function(y) number(rows_per_payer$rows[rows_per_payer$fiscal_year == y], 0.1)
+july_to_nov <- c(legacy = with(filter(lp, !is.na(constituent_id_1), payment_amount > 0, between(fy(gift_date), 2016, 2020)), mean(month(gift_date) %in% 7:11)),
+                 unite = with(filter(up, !is_org(constituent_id), between(fy(credit_date), 2022, 2025)), mean(month(credit_date) %in% 7:11)))
+gave_again <- function(y) pct(mean(person_year$next_total[person_year$fiscal_year == y] > 0))
+
+by_year <- person_year |> filter(fiscal_year >= 2014) |>
+  summarise(givers = n(), dollars = sum(total), median_total = median(total), people_in_range = sum(in_range),
+            share_in_range = mean(in_range), above_25000 = sum(total > 25000), .by = fiscal_year) |> arrange(fiscal_year)
+yr <- function(col, y = 2026) by_year[[col]][by_year$fiscal_year == y]
+unite_in_range <- filter(by_year, fiscal_year >= 2021)$people_in_range
+
+big_pay <- up$payment_amount >= 1200
+one_off <- filter(person_year, monthly == 0)$total   # yearly totals without monthly payments
+menu <- list(low = min(one_off), top_low = max(one_off[one_off < 250]),
+             mid = range(one_off[one_off > 250 & one_off < 600]),
+             elsewhere = sum((one_off > 600 & one_off < 1200) | (one_off > 1200 & one_off < 2000) | one_off != round(one_off)),
+             multiple = with(filter(person_year, monthly > 0), mean(total %% monthly == 0)),
+             not_1200 = sum(person_year$total >= 1200 & person_year$total < 2000 & person_year$total != 1200))
+above <- person_year |> summarise(n = sum(total > 25000), .by = fiscal_year)
+```
+
+```{r}
+#| label: compute-credit
+# Section 2: soft credits.
+fy26_in <- filter(person_year, fiscal_year == 2026, in_range)
+only_credit <- person_year |> filter(fiscal_year >= 2021, in_range) |> summarise(share = mean(total - soft < 1200), .by = fiscal_year)
+pay_mix <- person_year |> filter(fiscal_year >= 2021) |>
+  mutate(mix = case_when(soft == 0 ~ "own", total == soft ~ "credit", .default = "both")) |>
+  summarise(text = n_of(in_range, 0.01), rate = mean(in_range), .by = mix)
+mix <- function(m, col = "text") pay_mix[[col]][pay_mix$mix == m]
+mirror <- c(payments = sum(up$payment_amount[is_org(up$constituent_id)]), credits = sum(sc$credit_amount[real_credit]))
+arrivals <- person_year |> filter(between(fiscal_year, 2022, 2026), in_range, last_total < 1200)
+stays <- person_year |> filter(between(fiscal_year, 2021, 2025), in_range)
+```
+
+```{r}
+#| label: compute-history
+# Section 3: last year's giving and this year's.
+lvl <- function(total) cut(total, c(0, 250, 600, 1200, 25000, Inf), right = FALSE,
+                           labels = c("$1-249", "$250-599", "$600-1,199", "$1,200-25,000", "above $25,000"))
+nxt <- person_year |> filter(between(fiscal_year, 2014, 2025), fiscal_year != 2020) |>
+  mutate(pairs = if_else(fiscal_year < 2020, "legacy", "unite"), level = lvl(total)) |>
+  summarise(n = n(), hit = sum(next_in_range), .by = c(level, pairs)) |> mutate(rate = hit / n) |> arrange(level)
+rate_of <- function(l, p = "unite") nxt$rate[nxt$level == l & nxt$pairs == p]
+below_600 <- pct(max(rate_of("$1-249"), rate_of("$250-599")), 0.01)
+t5 <- 2022:2026
+everyone_rate <- sum(person_year$in_range & person_year$fiscal_year %in% t5) / (sum(!is_org(con$constituent_id)) * length(t5))
+givers_rate   <- mean(filter(person_year, fiscal_year %in% (t5 - 1))$next_in_range)
+in5 <- filter(person_year, fiscal_year %in% t5, in_range)
+earlier <- person_year |> filter(between(fiscal_year, 2014, 2025), total >= 600, total < 1200) |>
+  mutate(era = case_when(fiscal_year < 2020 ~ "FY2015-FY2020", fiscal_year < 2025 ~ "FY2021-FY2025", .default = "FY2026")) |>
+  summarise(before = mean(next_in_range[ranges_before > 0]), never = mean(next_in_range[ranges_before == 0]), .by = era) |>
+  mutate(times = before / never) |> arrange(era)
+```
+
+```{r}
+#| label: compute-fields
+# Section 4: fields and tables built from the same year's giving.
+band_code <- function(total) case_when(total >= 2000 ~ 3500, total >= 1200 ~ 1500, total >= 600 ~ 900, total >= 250 ~ 425, total > 0 ~ 125, .default = 0)
+snap <- regular |>
+  left_join(person_year |> summarise(fy26 = sum(total[fiscal_year == 2026]), monthly26 = sum(monthly[fiscal_year == 2026]), codes = sum(band_code(total)),
+                                     code25 = sum(band_code(total[fiscal_year == 2025])), ever_1200 = any(total >= 1200), .by = constituent_id),
+            by = "constituent_id") |>
+  mutate(across(c(fy26, monthly26, codes, code25), \(v) coalesce(v, 0)), ever_1200 = coalesce(ever_1200, FALSE),
+         class = as.character(major_donor_class_pbs_utah))
+rules <- with(snap, tribble(
+  ~rule, ~fits,
+  "`sustainer_pbs_utah` is TRUE exactly when the person made a monthly payment in FY2026", sustainer_pbs_utah == (monthly26 > 0),
+  "`prospect_committed_giving_amount_uofu` is 12 times the FY2026 monthly amount", prospect_committed_giving_amount_uofu == 12 * monthly26,
+  "`annual_giving_group` is ND exactly when the person gave nothing in FY2026", (annual_giving_group == "ND") == (fy26 == 0),
+  "`major_donor_class_pbs_utah` is Broadcaster or Director exactly when the person gave $1,200 or more in FY2026", (class %in% c("Broadcaster", "Director")) == (fy26 >= 1200),
+  "`major_donor_class_pbs_utah` is filled in exactly when the person gave $1,200 or more in some year", !is.na(class) == ever_1200,
+  "`previous_fy_uofu_cash` is the code of the person's FY2025 giving level", previous_fy_uofu_cash == code25,
+  "`lifetime_uofu_fundraising` is the codes of every year's giving level, added up", lifetime_uofu_fundraising == codes))
+class_n <- function(cl, hit = FALSE) with(snap, sum(class %in% cl & (!hit | fy26 >= 1200)))
+
+paid <- paste(cm$constituent_id, cm$marketing_code, cm$fiscal_year) %in%
+  with(distinct(up, constituent_id, marketing_code, fiscal_year = fy(credit_date)), paste(constituent_id, marketing_code, fiscal_year))
+responded <- c(responses = sum(cm$responded), paid = sum(cm$responded & paid), others_paid = sum(!cm$responded & paid))
+
+rows_grid <- regular |> select(constituent_id) |> cross_join(tibble(fiscal_year = 2021:2026)) |>
+  mutate(key = paste(constituent_id, fiscal_year), gave = key %in% py_key,
+         solicited = key %in% paste(cm$constituent_id, cm$fiscal_year), viewed = key %in% paste(pv$constituent_id, pv$fiscal_year)) |>
+  summarise(solicited = mean(solicited), viewed = mean(viewed), .by = gave)
+rows_of <- function(col, g) pct(rows_grid[[col]][rows_grid$gave == g])
+cu_gave <- sum(paste(cu$constituent_id, cu$fiscal_year) %in% py_key)
+
+own_payments <- up |> filter(!is_org(constituent_id)) |> mutate(fiscal_year = fy(credit_date)) |>
+  summarise(payments = n(), recurring = sum(pledge_gift_type == "Recurring"), outright = sum(pledge_gift_type == "Outright"),
+            .by = c(constituent_id, fiscal_year))
+eleven_one <- with(filter(own_payments, recurring > 0, between(fiscal_year, 2022, 2025)), mean(recurring == 11 & outright == 1))
+by_count <- person_year |> filter(fiscal_year >= 2021) |>
+  left_join(select(own_payments, constituent_id, fiscal_year, payments), by = c("constituent_id", "fiscal_year")) |>
+  summarise(n = n(), rate = mean(in_range), .by = c(payments)) |> arrange(payments)   # payments is NA for a credit only
+count_top    <- slice_max(filter(by_count, !is.na(payments)), rate)
+count_common <- slice_max(filter(by_count, !is.na(payments)), n)
+```
+
+```{r}
+#| label: compute-measures
+# Section 5: measures of the year before, against the range this year.
+cm_py <- cm |> summarise(solicitations = n(), responses = sum(responded), .by = c(constituent_id, fiscal_year))
+pv_py <- pv |> summarise(titles = sum(titles_viewed), watched = mean(mean_percent_watched), .by = c(constituent_id, fiscal_year))
+alone <- con |> filter(!is_org(constituent_id)) |> select(constituent_id) |> cross_join(tibble(t = t5)) |>
+  mutate(in_range = paste(constituent_id, t) %in% py_key[person_year$in_range],
+         viewed = paste(constituent_id, t - 1) %in% paste(pv_py$constituent_id, pv_py$fiscal_year),
+         responded = paste(constituent_id, t - 1) %in% with(filter(cm_py, responses > 0), paste(constituent_id, fiscal_year)))
+alone_rate <- function(col, yes) pct(mean(alone$in_range[alone[[col]] == yes]), 0.001)
+
+side <- person_year |> filter(between(fiscal_year, 2021, 2025), total >= 600, total < 1200) |>
+  left_join(cm_py, by = c("constituent_id", "fiscal_year")) |> left_join(pv_py, by = c("constituent_id", "fiscal_year")) |>
+  left_join(select(cu, constituent_id, fiscal_year, contacted), by = c("constituent_id", "fiscal_year")) |>
+  mutate(spouse = spouse_of[constituent_id], spouse_gave = in_year("total", spouse, fiscal_year) > 0) |>
+  transmute(fiscal_year, next_in_range,
+            `Solicitation rows` = cut(coalesce(solicitations, 0), c(-1, 0, 5, 12, 24, Inf), c("0", "1-5", "6-12", "13-24", "25 or more")),
+            `Responses` = factor(if_else(coalesce(responses, 0) > 0, "1 or more", "0"), c("0", "1 or more")),
+            `Passport titles viewed` = cut(coalesce(titles, 0), c(-1, 0, 10, 30, 60, Inf), c("no rows", "1-10", "11-30", "31-60", "over 60")),
+            `Passport mean percent watched` = factor(coalesce(as.character(cut(watched, c(-1, 0.6, 0.8, 1), c("up to 60%", "60-80%", "over 80%"))), "no rows"),
+                                                     c("no rows", "up to 60%", "60-80%", "over 80%")),
+            `Spouse` = factor(case_when(is.na(spouse) ~ "no spouse", spouse_gave ~ "spouse gave", .default = "spouse did not give"),
+                              c("no spouse", "spouse did not give", "spouse gave")),
+            `Cultivation list` = factor(case_when(fiscal_year == 2021 ~ "no list (FY2021)", is.na(contacted) ~ "not on the list", contacted ~ "contacted",
+                                                  .default = "held out"), c("no list (FY2021)", "not on the list", "held out", "contacted")))
+side_tests <- map(names(side)[-(1:2)], \(m) {
+  tb <- table(side[[m]], side$next_in_range)
+  tibble(measure = m, in_range_next_year = paste0(rownames(tb), ": ", pct(tb[, "TRUE"] / rowSums(tb)), collapse = "; "),
+         p = fisher.test(tb)$p.value)
+}) |> list_rbind()
+p_quiet <- filter(side_tests, measure != "Cultivation list")$p
+```
+
+```{r}
+#| label: compute-cultivation
+# Section 6: cultivation.
+cu <- cu |> mutate(this_year = in_year("total", constituent_id, fiscal_year), next_year = in_year("total", constituent_id, fiscal_year + 1),
+                   next_in_range = between(next_year, 1200, 25000))
+design <- cu |> summarise(rows = n(), contacted = sum(contacted), held_out = sum(holdout), .by = c(portfolio_id, fiscal_year))
+adopted <- cu |> filter(program_adopted) |> summarise(first = min(fiscal_year), .by = portfolio_id) |> count(first)
+never <- tbls$officer_portfolios |> filter(!portfolio_id %in% cu$portfolio_id[cu$program_adopted]) |>
+  mutate(rollout = if_else(is.na(rollout_fy), "none", paste0("FY", rollout_fy)))
+sel_year <- cu |> summarise(median = median(this_year), at_250 = mean(this_year >= 250), .by = contacted)
+sel_of <- function(col, c) sel_year[[col]][sel_year$contacted == c]
+next_adopted <- filter(cu, program_adopted)
+adopted_p <- fisher.test(table(next_adopted$contacted, next_adopted$next_in_range))$p.value
+at_600 <- filter(side, `Cultivation list` != "no list (FY2021)") |> mutate(list = droplevels(`Cultivation list`)) |>
+  summarise(n = n(), hit = sum(next_in_range), .by = list) |> mutate(rate = hit / n)
+list_rate <- function(l) pct(at_600$rate[at_600$list == l])
+```
+
+```{r}
+#| label: compute-who
+# Section 7: who a person is, and the year they first gave.
+eras <- c("before FY2014", "FY2014-FY2020", "FY2021-FY2026")
+who <- con |> filter(!is_org(constituent_id)) |>   # fields are grouped over every constituent, as in the individual analysis
+  mutate(age_band = cut(age, c(24, 44, 54, 64, 74, 84, 95)), state = fct_lump_n(fct_infreq(address_state), 6),
+         type = fct_lump_min(primary_constituent_type, 2000)) |>
+  inner_join(person_year |> summarise(first_fy = first(first_fy), ever = any(in_range), fy26 = sum(total[fiscal_year == 2026]), .by = constituent_id),
+             by = "constituent_id") |>
+  mutate(gave26 = fy26 > 0, range26 = between(fy26, 1200, 25000),
+         era = cut(first_fy, c(0, 2013, 2020, 2026), eras))
+unite_py <- person_year |> filter(fiscal_year >= 2021) |> left_join(select(con, constituent_id, gender, primary_constituent_type), by = "constituent_id")
+rate_by <- function(col, value) pct(mean(unite_py$in_range[unite_py[[col]] == value]), 0.01)
+first_years <- who |> filter(first_fy >= 1999) |>
+  summarise(unknown = mean(gender == "Unknown"), friends = mean(primary_constituent_type == "Friends"), people = n(), .by = first_fy) |> arrange(first_fy)
+friends_of <- function(from2021, accuracy = 0.1) n_of(who$primary_constituent_type[(who$first_fy >= 2021) == from2021] == "Friends", accuracy)
+
+# Cochran-Mantel-Haenszel test within single first-gift years; a year with one person or one outcome value drops out.
+cmh <- function(d, f, y) {
+  tb <- table(d[[f]], d[[y]], d$first_fy)
+  mantelhaen.test(tb[, , apply(tb, 3, \(m) sum(m) > 1 && all(colSums(m) > 0)), drop = FALSE])$p.value
+}
+within_year <- tibble(outcome = c("ever", "gave26", "range26")) |> cross_join(tibble(field = c("age_band", "gender", "state", "type"))) |>
+  mutate(p = map2_dbl(field, outcome, \(f, y) cmh(if (y == "range26") filter(who, gave26) else who, f, y)))
+lowest <- slice_min(within_year, p, n = 1)
+
+# Utah zips: how unevenly a trait spreads across zips, against the trait dealt at random 2,000 times inside each era.
+ut <- who |> filter(address_state == "UT") |> mutate(zip = as.integer(factor(address_zip)))
+zip_stat <- function(z, m) { n <- tabulate(ut$zip); e <- n * m / nrow(ut); sum((tabulate(z, length(n)) - e)^2 / e) }
+set.seed(2026)
+zip_p <- with(ut, {
+  observed <- zip_stat(zip[gave26], sum(gave26))
+  zs <- split(zip, era); ms <- map_int(split(gave26, era), sum)
+  mean(replicate(2000, zip_stat(unlist(map2(zs, ms, \(z, m) z[sample.int(length(z), m)])), sum(gave26))) >= observed)
+})
+```
+
+```{r}
+#| label: compute-households
+# Section 8 and the household note: couples against random pairs inside a state, and households against people.
+couples <- con |> filter(!is.na(spouse_constituent_id)) |> rename(spouse = spouse_constituent_id) |> add_count(address_state, name = "in_state")
+shared <- function(d, by) nrow(inner_join(d, select(d, spouse = constituent_id, all_of(by)), by = c("spouse", by))) / 2
+at_random <- function(d, by) count(d, address_state, in_state, across(all_of(by)), name = "k") |> with(sum(k * (k - 1) / (2 * (in_state - 1))))
+couple_years <- person_year |> filter(fiscal_year >= 2014) |> select(constituent_id, fiscal_year, total) |>
+  inner_join(select(couples, constituent_id, spouse, address_state, in_state), by = "constituent_id")
+pairs <- list(zip = c(shared(couples, "address_zip"), at_random(couples, "address_zip")),
+              both_gave = c(shared(couple_years, "fiscal_year"), at_random(couple_years, "fiscal_year")))
+
+household_of <- function(id) unname(coalesce(pmin(id, spouse_of[id]), id))
+household_year <- person_year |> select(constituent_id, fiscal_year, total) |>
+  mutate(household = household_of(constituent_id), sp = match(paste(spouse_of[constituent_id], fiscal_year), py_key),
+         hh_total = total + coalesce(person_year$total[sp], 0)) |>
+  filter(is.na(sp) | constituent_id == household)   # when both spouses gave, keep one row per couple
+households <- household_year |> filter(fiscal_year >= 2014) |> summarise(households = sum(between(hh_total, 1200, 25000)), .by = fiscal_year) |>
+  left_join(select(by_year, fiscal_year, people = people_in_range), by = "fiscal_year") |> mutate(gap = households - people)
+
+two <- filter(lp, !is.na(constituent_id_2))
+legacy_people <- unique(person_year$constituent_id[person_year$fiscal_year < 2021])
+fy21 <- con |> filter(!is_org(constituent_id)) |>
+  transmute(legacy = constituent_id %in% legacy_people, in_range = constituent_id %in% filter(person_year, fiscal_year == 2021, in_range)$constituent_id)
+legacy_rate <- function(l) pct(mean(fy21$in_range[fy21$legacy == l]), 0.001)
+```
+
+```{r}
+#| label: compute-quality
+# Section 9 and the open questions.
+real <- filter(lp, !is.na(constituent_id_1))
+copies <- filter(lp, is.na(constituent_id_1))
+twins <- real[match(copies$source_code, real$source_code), ]
+same_as_twin <- map(c("gift_kind", "gift_type", "gift_date", "source_code", "payment_amount", "state", "zip"), \(c) copies[[c]] == twins[[c]]) |> reduce(`&`)
+planted <- filter(sc, !real_credit)
+credits_py <- sc |> filter(real_credit) |> distinct(constituent_id, fiscal_year = fy(credit_date), org = as.character(hard_credit_org_id))
+again <- person_year |> filter(between(fiscal_year, 2021, 2025), total >= 600, total < 1200, soft > 0) |>
+  inner_join(credits_py, by = c("constituent_id", "fiscal_year")) |>
+  mutate(again = paste(constituent_id, fiscal_year + 1) %in% paste(credits_py$constituent_id, credits_py$fiscal_year)) |>
+  summarise(again = pct(mean(again)), .by = org)
+again_of <- function(o) again$again[again$org == o]
+```
+
+## The question
+
+PBS Utah lost about $230,000 a year in federal funding in 2026 and wants to find more donors who give
+**$1,200 to $25,000 in a fiscal year** (July to June), a range it struggles to reach
+(`deliverables/business_problem_statement.md`). This notebook is our joint exploration of the
+synthetic PBS Utah data for that question. Every number about the data is computed from the nine
+clean tables in `data/r` when the page renders; the few that are not name their source.
+
+We count giving per **person** per fiscal year: a person's own payments, plus soft credits, plus
+legacy gifts, with the two organization accounts and unlinked rows left out. The range includes
+exactly $1,200 and excludes years above $25,000. The problem statement speaks of households. We count
+people because couples in this data look like random pairs who give like strangers (section 8,
+inferred), and counting a couple as one household changes the yearly count in the range in
+`r sum(households$gap != 0)` of the `r nrow(households)` years FY2014-FY2026, by at most
+`r max(abs(households$gap))` (FY2026: `r households$households[households$fiscal_year == 2026]`
+households against `r households$people[households$fiscal_year == 2026]` people).
+
+## In brief
+
+- People in the range are rare: `r span(by_year$people_in_range)` a year in FY2014-FY2026, or
+  `r span(by_year$share_in_range, \(x) pct(x, 0.01))` of each year's givers.
+- In the Unite years (FY2021-FY2026) most people in the range reach it only with a soft credit. In
+  FY2026, `r sum(fy26_in$total - fy26_in$soft < 1200)` of the `r nrow(fy26_in)` people in the range
+  would be under $1,200 without one.
+- Last year's giving goes with this year's. In the Unite years `r pct(rate_of("$1,200-25,000"))` of
+  people in the range are in it again the next year, against `r pct(rate_of("$600-1,199"))` of people
+  at $600-1,199 and `r below_600` or less of people below $600.
+- Many fields and tables are built from the same year's giving.
+- Among people at $600-1,199 the year before, solicitations, responses, Passport viewing and a
+  spouse's giving show no gap beyond chance. The cultivation list does.
+- Gender and constituent type go with the range mostly through the year a person first gave. Within
+  the same first-gift year, age, gender, state and type show no gap beyond chance, and neither do
+  Utah zips within the same era.
+- The data hold copied and planted rows, and two recording systems that meet between FY2020 and
+  FY2021.
+
+## The data
+
+```{r}
+#| label: data-tables
+tibble(table = tables, rows = map_int(tbls, nrow), columns = map_int(tbls, ncol),
+       fiscal_years = map_chr(tables, \(t) if (t %in% names(years_of)) fy_span(years_of[[t]]) else "")) |>
+  kable(format.args = list(big.mark = ","), col.names = c("Table", "Rows", "Columns", "Fiscal years"), caption = "The nine clean tables")
+```
+
+Legacy payments (`r fy_span(years_of$team_approach_legacy_payments)`) and Unite payments
+(`r fy_span(years_of$unite_payments)`) are two recording systems with no overlap, and they record
+payments differently. Payment rows per payer change from `r per_payer(2020)` in FY2020 to
+`r per_payer(2021)` in FY2021, and `r pct(july_to_nov["legacy"])` of legacy payment rows
+(FY2016-FY2020) fall in July to November, against `r pct(july_to_nov["unite"])` of Unite rows
+(FY2022-FY2025). Giving continues across the switch (@fig-years): `r gave_again(2020)` of FY2020
+givers gave again in FY2021, against `r gave_again(2019)` the year before and `r gave_again(2021)`
+the year after. Before FY1999 the records are thin: `r comma(of_fy("givers", 1998))` people gave in FY1998, and FY1999 holds the first
+recorded gift of `r comma(of_fy("first_time", 1999))` people. Giving per person per fiscal year has
+`r comma(nrow(person_year))` rows.
+
+```{r}
+#| label: fig-years
+#| fig-cap: "People who gave and dollars given in each fiscal year. The dashed line marks the switch from legacy to Unite payments."
+#| fig-alt: "Two bar charts by fiscal year, FY1984 to FY2026: people who gave, and dollars given. Both are small before FY1999 and continue across the switch between FY2020 and FY2021."
+#| fig-width: 8
+#| fig-height: 4.5
+by_fy |> transmute(fiscal_year, `People who gave` = givers, `Dollars given` = dollars) |>
+  pivot_longer(-fiscal_year) |> mutate(name = fct_inorder(name)) |>
+  ggplot(aes(fiscal_year, value)) + geom_col(fill = "steelblue") + geom_vline(xintercept = 2020.5, linetype = "dashed") +
+  facet_wrap(~name, ncol = 1, scales = "free_y") + scale_y_continuous(labels = label_comma()) +
+  labs(x = "Fiscal year", y = NULL) + theme_minimal()
+```
+
+## 1. The range is rare, and many yearly totals are fixed amounts
+
+We start with the outcome itself: how many people are in the range each year.
+
+```{r}
+#| label: target-by-year
+by_year |> transmute(fiscal_year = paste0("FY", fiscal_year), givers, median_total = dollar(median_total), people_in_range,
+                     share_in_range = pct(share_in_range, 0.01), above_25000) |>
+  kable(format.args = list(big.mark = ","), col.names = c("Fiscal year", "Givers", "Median yearly total", "In the range", "Share in the range", "Above $25,000"),
+        caption = "Givers and people in the $1,200 to $25,000 range by fiscal year")
+```
+
+- In FY2014-FY2026, `r span(by_year$people_in_range)` people a year are in the range, or
+  `r span(by_year$share_in_range, \(x) pct(x, 0.01))` of each year's givers;
+  `r yr("people_in_range")` are in it in FY2026. The median yearly total is
+  `r dollar(unique(filter(by_year, between(fiscal_year, 2016, 2025))$median_total))` in every year
+  from FY2016 to FY2025 (`r dollar(yr("median_total"))` in FY2026).
+- FY2026, the last year, is larger: `r pct(yr("givers") / yr("givers", 2025) - 1)` more givers and
+  `r pct(yr("dollars") / yr("dollars", 2025) - 1)` more dollars than FY2025, and
+  `r yr("people_in_range")` people in the range against `r yr("people_in_range", 2025)`.
+- Payments are small: the median Unite payment is `r dollar(median(up$payment_amount))`. Of the
+  `r sum(big_pay)` payments of $1,200 or more, `r sum(big_pay & is_org(up$constituent_id))` are the
+  two organizations' payments behind soft credits, and a person's own largest Unite payment is
+  `r dollar(max(up$payment_amount[!is_org(up$constituent_id)]))`.
+- Yearly totals come from a short list of amounts (@fig-totals). Without monthly payments, a total
+  is a whole dollar amount from `r dollar(menu$low)` to `r dollar(menu$top_low)` or from
+  `r dollar(menu$mid[1])` to `r dollar(menu$mid[2])`, exactly $250, $600, $1,200 or $2,000, or above
+  $2,000, with `r comma(menu$elsewhere)` exceptions. Of sustainer-years,
+  `r pct(menu$multiple)` are a whole number of the monthly amount. Every total from $1,200 to $1,999
+  is exactly $1,200 (`r menu$not_1200` exceptions).
+- A year above $25,000 happens `r span(above$n)` times a year (`r sum(above$n)` person-years
+  since FY1984) and is outside the range.
+
+```{r}
+#| label: fig-totals
+#| fig-cap: "Every yearly total that occurs, and how many person-years have it (both axes on a log scale)."
+#| fig-alt: "Spike chart of yearly totals, both axes on log scales. The most common totals are $5 and $60. The spikes at $600, $1,200 and $2,000 stand well above the totals near them, and totals above $2,000 are rare."
+#| fig-width: 8
+#| fig-height: 3.8
+person_year |> count(total) |>
+  ggplot(aes(total, n)) +
+  geom_segment(aes(xend = total, y = 0.5, yend = n), colour = "steelblue", linewidth = 0.4) +
+  geom_text(data = \(d) filter(d, total %in% c(5, 60, 250, 600, 1200, 2000, 10000)), aes(label = dollar(total)), angle = 90, hjust = -0.15, size = 2.8) +
+  scale_x_log10(labels = label_dollar(accuracy = 1), breaks = c(5, 20, 74, 250, 1200, 10000, 50000)) +
+  scale_y_log10(labels = label_comma(), expand = expansion(mult = c(0, 0.2))) +
+  labs(x = "Yearly total", y = "Person-years") + theme_minimal()
+```
+
+## 2. Soft credits decide the range in the Unite years
+
+The fixed amounts tell us how a total is made. In the Unite years, the part that takes a total to
+$1,200 or more is most often a soft credit.
+
+- In FY2026, `r sum(fy26_in$soft > 0)` of the `r nrow(fy26_in)` people in the range have a soft
+  credit, and `r sum(fy26_in$total - fy26_in$soft < 1200)` would be under $1,200 without it. In each
+  Unite year `r span(only_credit$share, pct)` of the people in the range reach it only with the
+  credit (@fig-credit).
+- Of person-years with a credit and no payment of their own, `r mix("credit")` are in the range
+  (FY2021-FY2026), against `r pct(mix("both", "rate"), 0.01)` of those with both and
+  `r pct(mix("own", "rate"), 0.01)` of those with own payments only.
+- A soft credit passes on a gift that one of the two organization accounts paid. Their payments
+  total `r dollar(mirror["payments"])` and the credits `r dollar(mirror["credits"])`, so adding both
+  counts the same gifts twice.
+- Of the `r nrow(arrivals)` times a person enters the range in FY2022-FY2026 from under $1,200,
+  `r with(arrivals, sum(last_total + soft - last_soft >= 1200))` would reach $1,200 on the change in
+  their soft credit alone. Of people in the range in FY2021-FY2025, `r n_of(stays$next_in_range[stays$next_soft > 0])`
+  with a credit the next year are in the range again, against
+  `r n_of(stays$next_in_range[stays$next_soft == 0])` without one. The credit is part of the total,
+  so this shows how a total is built.
+
+```{r}
+#| label: fig-credit
+#| fig-cap: "People in the range by fiscal year: in it without the soft credit too, or only with it."
+#| fig-alt: "Stacked bar chart, FY2014 to FY2026. Before FY2021 everyone in the range is there without a soft credit; in FY2021 most, and from FY2022 nearly all, are there only with one."
+#| fig-width: 8
+#| fig-height: 3.5
+person_year |> filter(fiscal_year >= 2014, in_range) |>
+  mutate(how = if_else(total - soft >= 1200, "Without the credit too", "Only with the soft credit")) |>
+  count(fiscal_year, how) |>
+  ggplot(aes(fiscal_year, n, fill = how)) + geom_col() +
+  scale_x_continuous(breaks = 2014:2026, labels = \(x) paste0("FY", x)) + scale_fill_manual(values = c("darkorange", "steelblue")) +
+  labs(x = NULL, y = "People in the range", fill = NULL) + theme_minimal() +
+  theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## 3. Giving one year goes with giving the next
+
+Next we look at where the people at each level are a year later.
+
+```{r}
+#| label: next-year
+nxt |> mutate(cell = paste0(comma(hit), " of ", comma(n), " (", pct(rate, 0.01), ")"),
+              pairs = if_else(pairs == "legacy", "Legacy years, FY2014-FY2019", "Unite years, FY2021-FY2025")) |>
+  select(level, pairs, cell) |> pivot_wider(names_from = pairs, values_from = cell) |>
+  kable(col.names = c("This year's level", "Legacy years, FY2014-FY2019", "Unite years, FY2021-FY2025"),
+        caption = "In the range the next year, by this year's level (person-years; the switch year FY2020 left out)")
+```
+
+- People in the range are in it again the next year `r pct(rate_of("$1,200-25,000"))` of the time
+  in the Unite years (`r pct(rate_of("$1,200-25,000", "legacy"))` in the legacy years). From
+  $600-1,199 it is `r pct(rate_of("$600-1,199"))`; below $600, `r below_600` or less.
+- Over every constituent, `r pct(everyone_rate, 0.01)` are in the range in a year (FY2022-FY2026),
+  against `r pct(givers_rate, 0.01)` of people who gave the year before. Of the person-years in the
+  range in those years, `r n_of(in5$last_total > 0)` follow a gift the year before.
+- Earlier years count too. Among people at $600-1,199, those who were in the range in some earlier
+  year are in it the next year `r span(earlier$times, \(x) number(x, 0.1))` times as often as people
+  never in it (next years in FY2015-FY2020, FY2021-FY2025 and FY2026). Of the
+  `r nrow(fy26_in)` people in the FY2026 range, `r sum(fy26_in$first_fy == 2026)` are first-time
+  givers and `r sum(fy26_in$ranges_before > 0)` were in the range before.
+
+## 4. Many fields are built from the same year's giving
+
+Several fields look like facts about a person but are computed from that person's giving, much of it
+in the same year as the outcome.
+
+```{r}
+#| label: fields
+rules |> mutate(fits = map_chr(fits, \(f) n_of(f, 0.01))) |>
+  kable(col.names = c("Rule", "People it fits"),
+        caption = paste0("Constituent fields against giving, for the ", comma(nrow(regular)),
+                         " people who gave in some year (the two organizations and the never-givers marked SYN-ND left out)"))
+```
+
+- The constituent table has `r comma(nrow(con))` rows, one per constituent, so these fields and `age`
+  hold one value each, as of the end of the data rather than for each year (data dictionary,
+  `docs/student_data_dictionary_synthetic.md` in the course data repository).
+- `r class_n("Director", TRUE)` of the `r class_n("Director")` Directors and
+  `r class_n("Broadcaster", TRUE)` of the `r class_n("Broadcaster")` Broadcasters gave $1,200 or
+  more in FY2026.
+- `responded` in the campaign table is computed from payments: `r comma(responded["paid"])` of the
+  `r comma(responded["responses"])` responses have a payment by that person on that code in that
+  fiscal year, and `r comma(responded["others_paid"])` rows without a response do.
+- Having rows goes with giving in the same year. In FY2021-FY2026, `r rows_of("solicited", TRUE)` of
+  person-years with a gift have a solicitation row, against `r rows_of("solicited", FALSE)` of
+  person-years without one; for Passport viewing rows it is `r rows_of("viewed", TRUE)` against
+  `r rows_of("viewed", FALSE)`. `r comma(cu_gave)` of the `r comma(nrow(cu))` cultivation rows are
+  people who gave in the year they were selected.
+- Payment counts describe the recording system: `r pct(eleven_one)` of Unite sustainer-years
+  (FY2022-FY2025) have 11 `Recurring` payments and one `Outright` payment. By the number of own Unite
+  payments in a year, the share in the range is highest with none (the credit-only person-years of
+  section 2) and does not rise with the count: at most `r pct(count_top$rate, 0.01)`
+  (`r count_top$payments` payments) for any count from 1 to `r max(by_count$payments, na.rm = TRUE)`,
+  and `r pct(count_common$rate, 0.01)` at `r count_common$payments` payments, the most common count
+  (FY2021-FY2026).
+
+## 5. Solicitations, responses and Passport add little once last year's giving is known
+
+On their own, Passport viewing and campaign responses go with the range the next year. Over every
+constituent in FY2022-FY2026, `r alone_rate("viewed", TRUE)` of people with Passport rows the year
+before are in the range, against `r alone_rate("viewed", FALSE)` without; with and without a response
+the year before, it is `r alone_rate("responded", TRUE)` against `r alone_rate("responded", FALSE)`.
+
+At the level just below the range, these gaps are within chance. Among people at $600-1,199 the year
+before, solicitations, responses, Passport viewing and a spouse's giving show no gap beyond chance (p = `r span(p_quiet, \(x) number(x, 0.01))`). The
+cultivation list does.
+
+```{r}
+#| label: measures
+side_tests |> mutate(p = if_else(p < 0.001, "< 0.001", number(p, 0.001))) |>
+  kable(col.names = c("Measure, the year before", "In the range the next year, by group", "p (Fisher's exact test)"),
+        caption = "People at $600-1,199 the year before (FY2021-FY2025): the share in the range the next year")
+```
+
+## 6. Cultivation is a designed experiment
+
+Cultivation is the one measure that still shows a gap, and its design lets us compare people who were
+selected the same way.
+
+- `r n_distinct(cu$portfolio_id)` portfolios each select `r unique(design$rows)` people a year in
+  `r fy_span(cu$fiscal_year)`: `r unique(design$contacted)` contacted and
+  `r unique(design$held_out)` held out in every portfolio-year (`r comma(sum(cu$contacted))`
+  contacted and `r comma(sum(cu$holdout))` held out of `r comma(nrow(cu))` rows). Portfolios adopt the
+  program in stages, `r paste0(adopted$n, " in FY", adopted$first, collapse = ", ")`; `r nrow(never)`
+  never adopt in the data (rollout years: `r paste(never$rollout, collapse = " and ")`).
+- In the selection year contacted and held-out people give alike: a median of
+  `r dollar(sel_of("median", TRUE))` and `r dollar(sel_of("median", FALSE))`, and
+  `r pct(sel_of("at_250", TRUE))` and `r pct(sel_of("at_250", FALSE))` at $250 or more.
+  `r comma(sum(cu$this_year > 0))` of the `r comma(nrow(cu))` selected rows gave that year, and
+  `r sum(cu$this_year >= 1200)` reached $1,200.
+- The next year, in adopted portfolios, `r n_of(next_adopted$next_in_range[next_adopted$contacted])`
+  contacted people are in the range, against `r n_of(next_adopted$next_in_range[!next_adopted$contacted])`
+  held-out people (Fisher p = `r format(signif(adopted_p, 1), scientific = FALSE)`). Only
+  `r sum(next_adopted$next_in_range[!next_adopted$contacted])` held-out people are in the range, so
+  the size of the gap rests on a few people.
+- Among people at $600-1,199 the year before (FY2022-FY2025), `r list_rate("contacted")` of
+  contacted, `r list_rate("held out")` of held-out and `r list_rate("not on the list")` of people
+  not on the list are in the range the next year (@fig-cultivation).
+
+```{r}
+#| label: fig-cultivation
+#| fig-cap: "People at $600-1,199 the year before (FY2022-FY2025): share in the range the next year, by their place on the cultivation list."
+#| fig-alt: "Bar chart of three groups at $600-1,199: contacted, held out and not on the list. The share in the range the next year is highest for contacted people and lowest for people not on the list."
+#| fig-width: 7
+#| fig-height: 3.2
+at_600 |> mutate(list = fct_relevel(list, "contacted", "held out", "not on the list"), label = paste0(pct(rate), "\n", comma(hit), " of ", comma(n))) |>
+  ggplot(aes(list, rate)) + geom_col(fill = "steelblue", width = 0.6) + geom_text(aes(label = label), vjust = -0.3, size = 3.2) +
+  scale_y_continuous(labels = label_percent(), expand = expansion(mult = c(0, 0.3))) +
+  labs(x = NULL, y = "In the range the next year") + theme_minimal()
+```
+
+## 7. Who a person is goes with giving mostly through when they first gave
+
+Gender and constituent type also go with the range, but both mark when a person first gave.
+
+- On their own they do. In FY2021-FY2026, `r rate_by("gender", "Unknown")` of person-years of
+  people with `Unknown` gender are in the range, against `r rate_by("gender", "Female")` (Female) and
+  `r rate_by("gender", "Male")` (Male); for `Friends` it is `r rate_by("primary_constituent_type", "Friends")`,
+  against `r rate_by("primary_constituent_type", "Donors")` for `Donors`.
+- Both fields mark the first-gift year (@fig-firstgift). `Unknown` gender is
+  `r span(filter(first_years, first_fy <= 2020)$unknown, pct)` of each first-gift year from FY1999
+  to FY2020 and `r span(filter(first_years, first_fy >= 2021)$unknown, pct)` from FY2021 on.
+  Of people who first gave from FY2021, `r friends_of(TRUE, 0.01)` are `Friends`, against
+  `r friends_of(FALSE)` of those who first gave before.
+- Among people who first gave in the same year, age, gender, state and type show no gap at the 5%
+  level for ever being in the range, giving in FY2026 or being in the range in FY2026 (Cochran-Mantel-Haenszel;
+  the lowest p is `r number(lowest$p, 0.01)`, for `r str_replace(lowest$field, "_band", "")`). Utah
+  zips show no gap within the same era of first gift either (p = `r number(zip_p, 0.01)` for giving
+  in FY2026, from 2,000 random deals).
+
+```{r}
+#| label: fig-firstgift
+#| fig-cap: "Share of people with Unknown gender, by the fiscal year of their first gift. The dashed line marks the switch to Unite."
+#| fig-alt: "Line chart, first-gift years FY1999 to FY2026. The share with Unknown gender stays low through FY2020 and jumps to well over half from FY2021."
+#| fig-width: 8
+#| fig-height: 3.2
+first_years |> ggplot(aes(first_fy, unknown)) + geom_line(colour = "steelblue") + geom_point(colour = "steelblue") +
+  geom_vline(xintercept = 2020.5, linetype = "dashed") + scale_y_continuous(labels = label_percent(), limits = c(0, 1)) +
+  labs(x = "Fiscal year of the first gift", y = "Unknown gender") + theme_minimal()
+```
+
+## 8. Households and legacy gifts
+
+Couples matter because the problem statement counts households.
+
+- Couples look like random pairs inside a state (inferred) and give like strangers.
+  `r comma(pairs$zip[1])` couples share a zip code, against `r comma(pairs$zip[2], 0.1)` if spouses
+  were paired at random within their state. In FY2014-FY2026 both spouses gave in the same year
+  `r comma(pairs$both_gave[1])` times, against `r comma(pairs$both_gave[2], 0.1)` at random.
+- A legacy gift lists at most two constituents: `r comma(nrow(two))` rows list a second one, and in
+  `r comma(sum(spouse_of[two$constituent_id_1] == two$constituent_id_2, na.rm = TRUE))` of them it
+  is the first's spouse. The raw file's five other constituent ID columns are blank and were dropped
+  in cleaning (`data/data_sanitization.qmd`).
+- People who gave in the legacy years are in the range in FY2021 more often:
+  `r legacy_rate(TRUE)` against `r legacy_rate(FALSE)` of other constituents.
+
+## 9. Data quality
+
+Some rows are copies or planted, and they change counts if they are left in.
+
+- Cleaning removed 36,044 planted copies of real Unite payments (33,733 with no donor, 1,225 with an
+  unknown campaign code and 1,086 with a zero amount) and 79 exact duplicate soft credits, and
+  dropped constant and blank columns. These counts come from `data/README.md`, since the removed rows
+  are no longer in the clean tables.
+- The legacy table holds `r comma(nrow(copies))` rows with no constituent;
+  `r comma(sum(same_as_twin, na.rm = TRUE))` of them match a row with a constituent on source code,
+  kind, type, date, amount, state and zip. Draft PR #4 removes them, pending the data owner's answer.
+- Soft credits hold `r nrow(planted)` planted rows (`r sum(is.na(planted$constituent_id))` with no
+  recipient, `r sum(planted$credit_amount == 0)` of $0), which drop out of giving per person.
+- No legacy `source_code` matches a campaign code
+  (`r sum(lp$source_code %in% tbls$campaign_codes$marketing_code)` matching rows).
+
+## Open questions for PBS Utah
+
+- Are the copied rows (Unite rows with no donor, legacy rows with no constituent) repeats of a gift,
+  or meant as extra anonymous gifts?
+- Should the `r nrow(planted)` planted soft-credit rows be dropped from the clean table?
+- Is the group of interest every constituent, or only people who gave the year before? In
+  FY2022-FY2026, `r n_of(in5$last_total > 0)` person-years in the range follow a gift the year before.
+- Were the solicitation and cultivation lists drawn before or after the year's giving was known?
+- Do credits from `SYN-ORG-DAF` recur by design? Among people at $600-1,199 with a credit,
+  `r again_of("SYN-ORG-DAF")` of those whose credit came through it get a credit again the next year,
+  against `r again_of("SYN-ORG-SOFT")` through `SYN-ORG-SOFT`.
+- Did the `r comma(of_fy("first_time", 1999))` people first recorded in FY1999 give earlier?
+
+## Appendix: how these numbers relate to the individual notebooks
+
+Each of us first explored the data in an individual notebook: Ian Christiansen and Phan Chung on the
+raw files, Helen He on an earlier version of the clean tables, and Rex Linder on the current ones. The
+numbers above are recomputed on the current clean tables, so some differ from the individual
+notebooks. The table lists what each analysis read and how that
+moves its numbers. None of these differences reverses a finding; they move each year's count at
+$1,200 or more by 0 to 5. The counts in this appendix come from re-running each analysis and are
+typed in, since this notebook does not load the raw files.
+
+```{r}
+#| label: differences
+tribble(
+  ~analysis, ~data_read, ~main_difference, ~effect,
+  "Ian Christiansen", "raw CSVs",
+  "Keeps 1,221 of the 1,225 no-code Unite copies (the other 4 are organization payments, left out); no $25,000 cap; next-year rates counted only over people who gave again",
+  paste0("Payment counts and some bins shift slightly; no $1,200 count changes (632 at $1,200 or more against ", sum(unite_in_range),
+         " in the range). Next-year rates are higher (49.66% against ", pct(rate_of("$1,200-25,000")),
+         ") because 68 of the 503 person-years at $1,200 or more, whose person gave nothing the next year, are not in that base"),
+  "Helen He", "clean tables before PR #3", "Old Unite table; the two organizations counted as donors; no $25,000 cap",
+  paste0("3 extra donors a year at $1,200 or more, none of them a person: one stand-in donor made of the copies, and the two organizations (86 to 132 against ",
+         span(unite_in_range), " people in the range)"),
+  "Phan Chung", "raw CSVs",
+  paste0("Keeps the 33,733 no-donor copies (as one stand-in donor) and the 1,225 no-code copies; counts the two organizations as donors and their ",
+         dollar(mirror["payments"] / 1e6, accuracy = 0.1, suffix = " million"), " twice; no $25,000 cap"),
+  "Unite totals $447,530 higher ($433,233 of no-donor and $14,297 of no-code copies); 3 extra $1,200 crossers a year (the stand-in and the two organizations)",
+  "Rex Linder", "clean tables (current)", "Person-level, organizations out, range capped at $25,000", "The numbers in this notebook"
+) |>
+  kable(col.names = c("Analysis", "Data read", "Main difference", "Effect on its numbers"),
+        caption = "The four individual analyses: what each read and how that moves its numbers")
+```
+
+## Contributions
+
+- **Ian Christiansen** (`team/IanChristiansen/pbs_utah_eda.qmd`): data quality on the raw files,
+  the donor-year target and its distribution, gender and constituent type, payment counts and
+  sizes, cultivation, and giving the year before.
+- **Helen He** (`team/yutong_he/Yutong_He_Individual_EDA.qmd`): the target by year and which
+  population to count, the effect of soft credits, giving the year before, campaign and Passport
+  history, legacy history, cultivation and officer portfolios, and fields recorded at the end of the
+  data.
+- **Phan Chung** (`team/PhanChung/EDA_PhanC.ipynb`): the table inventory, identifier, join and
+  missing-value checks, payment and soft-credit distributions, donor-year totals by fiscal year,
+  campaign and cultivation design, and
+  an audit of keys, impossible values and when each field is recorded.
+- **Rex Linder** (`team/rex/eda.qmd`): the links between the tables, each table on its own, giving
+  per person per year and its levels, households, movement between levels, and what relates to
+  giving.
+
+The individual notebooks also hold recommendations for the modeling phase (time-based validation,
+metrics for a rare outcome, fields to leave out). This notebook keeps to what the data show.

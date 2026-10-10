@@ -94,7 +94,7 @@ standardize <- function(df) {
 }
 
 # A column may only be dropped as "constant or blank" if it really holds at most one
-# distinct value. On real data, where these columns vary, this stops the render.
+# distinct value. If a later release varies in these columns, this stops the render.
 check_droppable <- function(df, cols) {
   stopifnot(map_lgl(df[cols], \(x) n_distinct(x, na.rm = TRUE) <= 1))
 }
@@ -119,7 +119,7 @@ finish <- function(name, raw, clean) {
 |---|---|---|
 | Column names become `snake_case` | Four of the nine CSVs use names with spaces (`Constituent ID`), which need backticks in R. One style across all tables. | `janitor::clean_names()` |
 | Blank cells become `NA` | These CSVs mark a missing value with an empty cell. `NA` is what R's missing-value tools understand. | `na_if(x, "")` on every column |
-| Constant-placeholder and all-blank columns are dropped | The synthetic generator fills many columns with one placeholder (`"Synthetic"`, `"00"`) or leaves them empty. They carry no information, and a one-value column breaks modeling functions. Every dropped column is listed in [Dropped columns to re-evaluate on real data](#dropped-columns), because in PBS Utah's data these columns do vary. | `check_droppable()` proves it, then `select()` |
+| Constant-placeholder and all-blank columns are dropped | The synthetic generator fills many columns with one placeholder (`"Synthetic"`, `"00"`) or leaves them empty. They carry no information, and a one-value column breaks modeling functions. Every dropped column is listed in [Dropped columns](#dropped-columns). | `check_droppable()` proves it, then `select()` |
 
 ## 1. officer_portfolios.csv
 
@@ -268,7 +268,7 @@ Columns:
 | `hard_credit_org_id` | text -> factor | 2 fixed categories. | `factor()` |
 | `hard_credit_org_type` | text -> factor | 2 fixed categories. The recognition rule filters on this. | `factor()` |
 | `credit_gift_type` | **dropped** | Constant placeholder: `"Payment"` in every row. | `select()` |
-| `credit_amount` | text -> numeric | Money. Numeric rather than integer because real data has cents. | `as.numeric()` |
+| `credit_amount` | text -> numeric | Money. Numeric rather than integer so amounts can hold cents. | `as.numeric()` |
 | `credit_date` | text -> Date | Enables date math and fiscal-year calculation. | `as.Date()` |
 | `credit_type` | **dropped** | Constant: `"Soft"` in every row. | `select()` |
 
@@ -363,7 +363,7 @@ show_tbl(campaign_raw, "campaign_codes.csv as read")
 | `Marketing Code` -> `marketing_code` | none (text) | The key. Unique in every row. | - |
 | `source_category` | **dropped** | Constant placeholder `"Synthetic"`. | `select()` |
 | `campaign_name` | none (text) | Unique per code. | - |
-| `campaign_id` | **dropped** | An exact copy of `marketing_code` in every row (checked below), and the data dictionary says to ignore it. | `select()` |
+| `campaign_id` | **dropped** | An exact copy of `marketing_code` in every row (checked below). | `select()` |
 | `activity` | **dropped** | Constant placeholder `"A"`. | `select()` |
 | `activity_type` | **dropped** | Constant placeholder `"M"`. | `select()` |
 | `campaign_type` | **dropped** | Constant placeholder `"Q"`. | `select()` |
@@ -464,7 +464,7 @@ show_tbl(constituents_raw, "constituents_w_memberships.csv as read")
 | `lifetime_uofu_fundraising` | text -> numeric | Money stored as `"3500.0"`. | `as.numeric()` |
 | `major_donor_class_pbs_utah` | text -> factor | 3 categories. Blank (99.7%) becomes `NA`, meaning not a major donor. | `factor()` |
 | `marital_status` | **dropped** | Only one value, `"Married"`, filled in exactly the rows that have a spouse ID (checked below). Use `!is.na(spouse_constituent_id)` instead. A one-level factor breaks modeling functions. | `select()` |
-| `previous_fy_uofu_cash` | text -> numeric | Money. Only 6 distinct amounts here; thousands in PBS data. | `as.numeric()` |
+| `previous_fy_uofu_cash` | text -> numeric | Money. | `as.numeric()` |
 | `primary_constituent_type` | text -> factor | 13 fixed categories. | `factor()` |
 | `prospect_committed_giving_amount_uofu` | text -> numeric | Money. | `as.numeric()` |
 | `sustainer_pbs_utah` | text -> logical | A yes/no flag stored as `"True"`/`"False"`. | `as.logical()` |
@@ -545,8 +545,8 @@ Columns:
 | `donor_id` | renamed to `constituent_id`; stays text | Same key name as every other clean table. The placeholder `SYN-ORPHAN` ("no matching constituent") appears only on planted copies, which are removed (see Rows). | `rename()` |
 | `designation_detail_id` | none (text) | An identifier with about 30,000 values. | - |
 | `credit_date` | text -> Date | Enables date math and fiscal-year calculation. | `as.Date()` |
-| `tender_type` | text -> factor | 8 fixed categories. `"Legacy"` (43% of rows) is a synthetic value that is not one of PBS Utah's tender types. | `factor()` |
-| `payment_amount` | text -> numeric | Money. Numeric rather than integer because real data has cents. | `as.numeric()` |
+| `tender_type` | text -> factor | 8 fixed categories. | `factor()` |
+| `payment_amount` | text -> numeric | Money. Numeric rather than integer so amounts can hold cents. | `as.numeric()` |
 | `pledge_gift_status` | **dropped** | Constant: `"Paid"` in every row. | `select()` |
 | `pledge_gift_type` | text -> factor | 2 fixed categories: `Recurring`, `Outright`. | `factor()` |
 | `opportunity_id` | none (text) | An identifier, one per real payment. A planted copy carries the `opportunity_id` of the payment it copies. | - |
@@ -1039,70 +1039,63 @@ check_no_new_na(passport_std, passport_viewing)
 finish("passport_viewing", passport_raw, passport_viewing)
 ```
 
-## Dropped columns to re-evaluate on real data {#dropped-columns}
+## Dropped columns {#dropped-columns}
 
 Every column below was dropped because it is a constant placeholder, empty, or a copy
-of another column **in the synthetic release**. In PBS Utah's data these columns hold
-real, varying values. Before this pipeline is run on real data, revisit each one: the
-`check_droppable()` and `identical()` checks will stop the render on real data rather
-than drop a column that varies.
+of another column **in the synthetic release**. If a later release varies in any of them,
+the `check_droppable()` and `identical()` checks stop the render rather than drop it.
 
-The "In PBS Utah's data" column comes from the PBS Utah data dictionaries and an earlier
-PBS export. The data repo's README (2026-10-03) warns that the synthetic tables, columns
-and keys do not necessarily match PBS Utah's actual schema, so treat that column as a
-guide, not a promise.
-
-| Table | Column | Value in synthetic release | In PBS Utah's data |
-|---|---|---|---|
-| soft_credits | `credit_gift_type` | `"Payment"` | Outright Gift, Payment, Matching Gift |
-| soft_credits | `credit_type` | `"Soft"` | `"Soft"` for all rows (constant there too) |
-| campaign_codes | `campaign_id` | copy of `marketing_code` | A separate system ID; dictionary says "Ignore" |
-| campaign_codes | `source_category` | `"Synthetic"` | 34 categories (e.g. Acquisition Mail, Lapsed Mail) |
-| campaign_codes | `activity` | `"A"` | A Annual, G Matching Gifts, P Legacy Giving, U Underwriting |
-| campaign_codes | `activity_type` | `"M"` | M Membership, D Major Gift, I Mid Level, O On-Air, T Sustainers, F Foundation/Grant, B Business/Sponsorship |
-| campaign_codes | `campaign_type` | `"Q"` | 15 types (Q New/Acquisition, L Lapsed, A Add Gift, R Renewal, U Upgrade, ...) |
-| campaign_codes | `initiative_year` | `"00"` | Year of the campaign, 33 values |
-| campaign_codes | `initiative_month` | `"00"` | 12 months plus "00 - None" for fiscal-year codes |
-| campaign_codes | `effort` | `"00"` | 72 two-digit labels (10, 11, 20, 01, 99); meaning depends on campaign type |
-| campaign_codes | `segment` | `"000"` | About 500 three-digit donor-segment labels |
-| campaign_codes | `communication_type` | `"Synthetic"` | 17 types (Direct Mail, Email, Giving Day, ...) |
-| campaign_codes | `active` | `"True"` | Yes/no: whether the campaign happened |
-| campaign_codes | `campaign_description` | blank | Text, usually the same as the campaign name |
-| campaign_codes | `gift_type` | `"Synthetic"` | 10 values (Renewal, New, Lapsed/Rejoin, Additional Gift, Upgrade, ...) |
-| campaign_codes | `solicitation` | `"True"` | Yes/no: whether the campaign was a solicitation |
-| constituents | `address_city` | `"Synthetic City"` or blank | Thousands of cities |
-| constituents | `constituent_type` | copy of `primary_constituent_type` | `;`-separated list of every type a constituent has |
-| constituents | `uofu_degree_count` | `0` | 0-7 |
-| constituents | `uofu_degree_info` | blank | Free text per degree: department, degree, year, school; about 10% filled |
-| constituents | `latest_uofu_degree_year` | blank | Year; about 10% filled |
-| constituents | `uofu_employment_status` | blank | Current, Former, Retired, Emeritus, Unconfirmed; about 7% filled |
-| constituents | `has_uofu_legacy_gift` | `"False"` | Yes/no; rare yes |
-| constituents | `legacy_circle_member_pbs_utah` | `"False"` | Yes/no; rare yes |
-| constituents | `marital_status` | `"Married"` or blank (same as "has a spouse ID") | Married, Widowed, Divorced |
-| unite_payments | `pledge_gift_status` | `"Paid"` | Terminated, Active, Paid, Funded, Terminated Early, Adjusted |
-| unite_payments | `payment_frequency` | `Monthly`/`Annual`, a repeat of `pledge_gift_type` | Monthly, Bi-Weekly, Weekly, Quarterly, Annual; about 7% blank; not a repeat of `pledge_gift_type` |
-| team_approach | `pledge_time` | copy of `gift_date` | Date and time of the donation; mostly blank |
-| team_approach | `activity` | `"A"` | Character 1 of the source code; `"A"` there too |
-| team_approach | `activity_type` | `"M"` | Character 2 of the source code: M, O, D, T, I, R |
-| team_approach | `campaign` | `"Q"` | Character 3 of the source code: 10 letters (G, P, A, Q, L, R, U, E, V, C) |
-| team_approach | `initiative` | `"0000"` | Characters 4-7 of the source code (year and month); hundreds of values |
-| team_approach | `effort` | `"00"` | Characters 8-9 of the source code; dozens of values |
-| team_approach | `segment` | `"000"` | Characters 10-12 of the source code; hundreds of values |
-| team_approach | `program_source` | `"SYN"` | KUED, PBS, EPS, OTHER, NETA, APT, BBC |
-| team_approach | `city` | `"Synthetic City"` | Thousands of cities |
-| team_approach | `payment_method` | `"Synthetic"` | Charge Card, Check, EFT, Payroll Deduct, Cash, Money Order, Stock, In-Kind |
-| team_approach | `technique_trans` | `"Synthetic"` | 19 values: how the donation reached PBS Utah |
-| team_approach | `source_category` | `"Synthetic"` | 29 values |
-| team_approach | `communication_method` | `"Synthetic"` | Miscellaneous, Digital, Mail, Phone, In-Person, Email |
-| team_approach | `communication_type` | `"Synthetic"` | 10 values (White Mail, Direct Mail, Live/On-Air Media, ...) |
-| team_approach | `source_description` | blank | Name of the source code; thousands of values |
-| team_approach | `county` | blank | County of the constituent; hundreds of values |
-| team_approach | `program` | blank | TV program tied to the donation, if any |
-| team_approach | `premium_1_code` ... `premium_6_name` (12 columns) | blank | Thank-you gift codes and names, up to 6 per payment |
-| team_approach | `constituent_id_3` ... `constituent_id_7` (5 columns) | blank | Further household members matched to the payment |
-| campaign_members | `campaign_name` | copy of `campaign_codes.campaign_name` | Name of the campaign; dictionary says it is also in `campaign_codes` |
-| campaign_members | `response_type` | `"Payment"` or blank (same as `responded`) | A response classification; values not documented; dictionary says "likely not useful" |
-| campaign_members | `indirect_response` | `"False"` | Yes/no: the constituent self-selected into the campaign instead of being solicited; often yes for general fiscal-year campaigns |
+| Table | Column | Value in synthetic release |
+|---|---|---|
+| soft_credits | `credit_gift_type` | `"Payment"` |
+| soft_credits | `credit_type` | `"Soft"` |
+| campaign_codes | `campaign_id` | copy of `marketing_code` |
+| campaign_codes | `source_category` | `"Synthetic"` |
+| campaign_codes | `activity` | `"A"` |
+| campaign_codes | `activity_type` | `"M"` |
+| campaign_codes | `campaign_type` | `"Q"` |
+| campaign_codes | `initiative_year` | `"00"` |
+| campaign_codes | `initiative_month` | `"00"` |
+| campaign_codes | `effort` | `"00"` |
+| campaign_codes | `segment` | `"000"` |
+| campaign_codes | `communication_type` | `"Synthetic"` |
+| campaign_codes | `active` | `"True"` |
+| campaign_codes | `campaign_description` | blank |
+| campaign_codes | `gift_type` | `"Synthetic"` |
+| campaign_codes | `solicitation` | `"True"` |
+| constituents | `address_city` | `"Synthetic City"` or blank |
+| constituents | `constituent_type` | copy of `primary_constituent_type` |
+| constituents | `uofu_degree_count` | `0` |
+| constituents | `uofu_degree_info` | blank |
+| constituents | `latest_uofu_degree_year` | blank |
+| constituents | `uofu_employment_status` | blank |
+| constituents | `has_uofu_legacy_gift` | `"False"` |
+| constituents | `legacy_circle_member_pbs_utah` | `"False"` |
+| constituents | `marital_status` | `"Married"` or blank (same as "has a spouse ID") |
+| unite_payments | `pledge_gift_status` | `"Paid"` |
+| unite_payments | `payment_frequency` | `Monthly`/`Annual`, a repeat of `pledge_gift_type` |
+| team_approach | `pledge_time` | copy of `gift_date` |
+| team_approach | `activity` | `"A"` |
+| team_approach | `activity_type` | `"M"` |
+| team_approach | `campaign` | `"Q"` |
+| team_approach | `initiative` | `"0000"` |
+| team_approach | `effort` | `"00"` |
+| team_approach | `segment` | `"000"` |
+| team_approach | `program_source` | `"SYN"` |
+| team_approach | `city` | `"Synthetic City"` |
+| team_approach | `payment_method` | `"Synthetic"` |
+| team_approach | `technique_trans` | `"Synthetic"` |
+| team_approach | `source_category` | `"Synthetic"` |
+| team_approach | `communication_method` | `"Synthetic"` |
+| team_approach | `communication_type` | `"Synthetic"` |
+| team_approach | `source_description` | blank |
+| team_approach | `county` | blank |
+| team_approach | `program` | blank |
+| team_approach | `premium_1_code` ... `premium_6_name` (12 columns) | blank |
+| team_approach | `constituent_id_3` ... `constituent_id_7` (5 columns) | blank |
+| campaign_members | `campaign_name` | copy of `campaign_codes.campaign_name` |
+| campaign_members | `response_type` | `"Payment"` or blank (same as `responded`) |
+| campaign_members | `indirect_response` | `"False"` |
 
 ## Summary
 
