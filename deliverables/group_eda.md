@@ -359,7 +359,7 @@ in.
   copy of a row with one (same source code, kind, type, date, amount,
   state and zip), \$6,299,033 in all. The data owner confirmed on
   October 8, 2026 that they are copies, not gifts. These counts come
-  from `data/README.md`.
+  from `data/README.md` and `data/data_sanitization.qmd`, section 7.
 - Soft credits hold 113 planted rows (79 with no recipient, 34 of \$0),
   which drop out of giving per person.
 - No legacy `source_code` matches a campaign code (0 matching rows).

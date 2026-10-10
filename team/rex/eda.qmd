@@ -53,7 +53,7 @@ Added to as we go. Each one points to the section that shows the evidence.
 **Findings**
 
 1. **Keys hold.** Every documented key is unique. Solicitations have no key. Legacy
-   payments have one, `source_code`, once their copies are set aside (finding 19).
+   payments have one, `source_code`, since cleaning removed their copies (finding 19).
    Only `campaign_members` has exact duplicate rows: 56,689 repeat solicitations, kept
    on purpose. Their number matches chance (finding 47). ([Shape and keys](#shape-and-keys))
 2. **Time coverage.** Legacy payments run FY1984-FY2020 but have fewer than 200 rows a
@@ -1210,8 +1210,8 @@ describe_tbl(legacy) |>
 Every row in the clean table has a constituent. Cleaning removed 216,128 rows with none,
 each a copy of a row that has one (same `source_code`, kind, type, date, amount, state and
 zip), $6,299,033 in all. The proof is in `data/data_sanitization.qmd`, section 7, and the
-data's author confirmed it on October 8, 2026. The counts come from `data/README.md`,
-since the rows are gone from the clean table.
+data's author confirmed it on October 8, 2026. The counts come from `data/README.md` and
+that section, since the rows are gone from the clean table.
 
 ```{r}
 #| label: legacy-copies
@@ -2273,8 +2273,8 @@ planted row has no payment of its own to stand for.
   again with the amount set to 0.
 
 Both kinds are left out from here on (`sc_real` holds the 3,953 real credits). No one's
-giving changes: one kind identifies no person and the other adds no dollars. What they are
-meant to stand for is a question for the data owner.
+giving changes: one kind identifies no person and the other adds no dollars. The data's
+author confirmed on October 8, 2026 that they are copies; a follow-up PR drops them.
 
 #### Which gift goes through a sponsor
 
@@ -2554,7 +2554,7 @@ tribble(
   "Unite", "Every row of unite_payments, organizations included", nrow(unite_payments), sum(unite_payments$payment_amount),
   "Legacy", "Rows with a constituent", nrow(legacy_real), sum(legacy_real$payment_amount),
   "Legacy", "= person_year, FY1984-FY2020 (its rows are person-years)", sum(lv_py$fiscal_year < 2021), sum(lv_py$total[lv_py$fiscal_year < 2021]),
-  "Legacy", "Removed in cleaning: copies with no constituent (counts from data/README.md)", 216128, 6299033
+  "Legacy", "Removed in cleaning: copies with no constituent (counts from data/README.md and data_sanitization.qmd, section 7)", 216128, 6299033
 ) |>
   kable(format.args = list(big.mark = ","), caption = "What is in person_year and what is not")
 ```

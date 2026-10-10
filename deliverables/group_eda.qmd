@@ -628,7 +628,8 @@ Some rows are copies or planted, and they change counts if they are left in.
   are no longer in the clean tables.
 - Cleaning also removed 216,128 legacy rows with no constituent, each a copy of a row with one (same
   source code, kind, type, date, amount, state and zip), $6,299,033 in all. The data owner confirmed
-  on October 8, 2026 that they are copies, not gifts. These counts come from `data/README.md`.
+  on October 8, 2026 that they are copies, not gifts. These counts come from `data/README.md` and
+  `data/data_sanitization.qmd`, section 7.
 - Soft credits hold `r nrow(planted)` planted rows (`r sum(is.na(planted$constituent_id))` with no
   recipient, `r sum(planted$credit_amount == 0)` of $0), which drop out of giving per person.
 - No legacy `source_code` matches a campaign code
