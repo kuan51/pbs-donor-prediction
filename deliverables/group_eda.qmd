@@ -295,10 +295,6 @@ legacy_rate <- function(l) pct(mean(fy21$in_range[fy21$legacy == l]), 0.001)
 ```{r}
 #| label: compute-quality
 # Section 9 and the open questions.
-real <- filter(lp, !is.na(constituent_id_1))
-copies <- filter(lp, is.na(constituent_id_1))
-twins <- real[match(copies$source_code, real$source_code), ]
-same_as_twin <- map(c("gift_kind", "gift_type", "gift_date", "source_code", "payment_amount", "state", "zip"), \(c) copies[[c]] == twins[[c]]) |> reduce(`&`)
 planted <- filter(sc, !real_credit)
 credits_py <- sc |> filter(real_credit) |> distinct(constituent_id, fiscal_year = fy(credit_date), org = as.character(hard_credit_org_id))
 again <- person_year |> filter(between(fiscal_year, 2021, 2025), total >= 600, total < 1200, soft > 0) |>
@@ -630,9 +626,9 @@ Some rows are copies or planted, and they change counts if they are left in.
   unknown campaign code and 1,086 with a zero amount) and 79 exact duplicate soft credits, and
   dropped constant and blank columns. These counts come from `data/README.md`, since the removed rows
   are no longer in the clean tables.
-- The legacy table holds `r comma(nrow(copies))` rows with no constituent;
-  `r comma(sum(same_as_twin, na.rm = TRUE))` of them match a row with a constituent on source code,
-  kind, type, date, amount, state and zip. Draft PR #4 removes them, pending the data owner's answer.
+- Cleaning also removed 216,128 legacy rows with no constituent, each a copy of a row with one (same
+  source code, kind, type, date, amount, state and zip), $6,299,033 in all. The data owner confirmed
+  on October 8, 2026 that they are copies, not gifts. These counts come from `data/README.md`.
 - Soft credits hold `r nrow(planted)` planted rows (`r sum(is.na(planted$constituent_id))` with no
   recipient, `r sum(planted$credit_amount == 0)` of $0), which drop out of giving per person.
 - No legacy `source_code` matches a campaign code
@@ -640,9 +636,8 @@ Some rows are copies or planted, and they change counts if they are left in.
 
 ## Open questions for PBS Utah
 
-- Are the copied rows (Unite rows with no donor, legacy rows with no constituent) repeats of a gift,
-  or meant as extra anonymous gifts?
-- Should the `r nrow(planted)` planted soft-credit rows be dropped from the clean table?
+- The data owner confirmed the `r nrow(planted)` planted soft-credit rows are copies; a follow-up PR
+  drops them.
 - Is the group of interest every constituent, or only people who gave the year before? In
   FY2022-FY2026, `r n_of(in5$last_total > 0)` person-years in the range follow a gift the year before.
 - Were the solicitation and cultivation lists drawn before or after the year's giving was known?
