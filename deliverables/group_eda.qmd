@@ -43,7 +43,7 @@ pv  <- tbls$passport_viewing
 cu  <- left_join(tbls$cultivation, tbls$officer_portfolios, by = "portfolio_id")
 spouse_of   <- set_names(con$spouse_constituent_id, con$constituent_id)
 regular     <- filter(con, !is_org(constituent_id), !str_starts(constituent_id, "SYN-ND"))   # SYN-ND constituents never gave
-real_credit <- str_starts(sc$credit_id, "SYN-SC-")                                         # the other soft credits are planted rows
+real_credit <- str_starts(sc$credit_id, "SYN-SC-")                                         # every clean credit is real; the planted rows are removed in cleaning
 
 # Giving per person per fiscal year: positive payments, soft credits and legacy gifts (under constituent_id_1), with the
 # two organizations and unlinked rows left out. `soft` is the soft-credit part of the total, `monthly` a sustainer's
@@ -295,11 +295,6 @@ legacy_rate <- function(l) pct(mean(fy21$in_range[fy21$legacy == l]), 0.001)
 ```{r}
 #| label: compute-quality
 # Section 9 and the open questions.
-real <- filter(lp, !is.na(constituent_id_1))
-copies <- filter(lp, is.na(constituent_id_1))
-twins <- real[match(copies$source_code, real$source_code), ]
-same_as_twin <- map(c("gift_kind", "gift_type", "gift_date", "source_code", "payment_amount", "state", "zip"), \(c) copies[[c]] == twins[[c]]) |> reduce(`&`)
-planted <- filter(sc, !real_credit)
 credits_py <- sc |> filter(real_credit) |> distinct(constituent_id, fiscal_year = fy(credit_date), org = as.character(hard_credit_org_id))
 again <- person_year |> filter(between(fiscal_year, 2021, 2025), total >= 600, total < 1200, soft > 0) |>
   inner_join(credits_py, by = c("constituent_id", "fiscal_year")) |>
@@ -341,7 +336,7 @@ households against `r households$people[households$fiscal_year == 2026]` people)
 - Gender and constituent type go with the range mostly through the year a person first gave. Within
   the same first-gift year, age, gender, state and type show no gap beyond chance, and neither do
   Utah zips within the same era.
-- The data hold copied and planted rows, and two recording systems that meet between FY2020 and
+- The raw files hold copied and planted rows, and the data hold two recording systems that meet between FY2020 and
   FY2021.
 
 ## The data
@@ -630,19 +625,18 @@ Some rows are copies or planted, and they change counts if they are left in.
   unknown campaign code and 1,086 with a zero amount) and 79 exact duplicate soft credits, and
   dropped constant and blank columns. These counts come from `data/README.md`, since the removed rows
   are no longer in the clean tables.
-- The legacy table holds `r comma(nrow(copies))` rows with no constituent;
-  `r comma(sum(same_as_twin, na.rm = TRUE))` of them match a row with a constituent on source code,
-  kind, type, date, amount, state and zip. Draft PR #4 removes them, pending the data owner's answer.
-- Soft credits hold `r nrow(planted)` planted rows (`r sum(is.na(planted$constituent_id))` with no
-  recipient, `r sum(planted$credit_amount == 0)` of $0), which drop out of giving per person.
+- Cleaning also removed 216,128 legacy rows with no constituent, each a copy of a row with one (same
+  source code, kind, type, date, amount, state and zip), $6,299,033 in all. The data owner confirmed
+  on October 8, 2026 that they are copies, not gifts. These counts come from `data/README.md` and
+  `data/data_sanitization.qmd`, section 7.
+- Cleaning also removed 113 planted soft credits (79 with no recipient, 34 of $0), each a copy of a
+  real credit. The data owner confirmed on October 8, 2026 that they are copies. These counts come
+  from `data/README.md` and `data/data_sanitization.qmd`, section 3.
 - No legacy `source_code` matches a campaign code
   (`r sum(lp$source_code %in% tbls$campaign_codes$marketing_code)` matching rows).
 
 ## Open questions for PBS Utah
 
-- Are the copied rows (Unite rows with no donor, legacy rows with no constituent) repeats of a gift,
-  or meant as extra anonymous gifts?
-- Should the `r nrow(planted)` planted soft-credit rows be dropped from the clean table?
 - Is the group of interest every constituent, or only people who gave the year before? In
   FY2022-FY2026, `r n_of(in5$last_total > 0)` person-years in the range follow a gift the year before.
 - Were the solicitation and cultivation lists drawn before or after the year's giving was known?

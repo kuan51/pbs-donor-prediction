@@ -40,8 +40,8 @@ the 13 years FY2014-FY2026, by at most 1 (FY2026: 128 households against
   a person first gave. Within the same first-gift year, age, gender,
   state and type show no gap beyond chance, and neither do Utah zips
   within the same era.
-- The data hold copied and planted rows, and two recording systems that
-  meet between FY2020 and FY2021.
+- The raw files hold copied and planted rows, and the data hold two
+  recording systems that meet between FY2020 and FY2021.
 
 ## The data
 
@@ -49,8 +49,8 @@ the 13 years FY2014-FY2026, by at most 1 (FY2026: 128 households against
 |:------------------------------|----------:|--------:|:--------------|
 | constituents_w_memberships    |   196,167 |      13 |               |
 | unite_payments                | 1,686,654 |      11 | FY2021-FY2026 |
-| team_approach_legacy_payments | 1,202,857 |      10 | FY1984-FY2020 |
-| soft_credits                  |     4,066 |       7 | FY2021-FY2026 |
+| team_approach_legacy_payments |   986,729 |      10 | FY1984-FY2020 |
+| soft_credits                  |     3,953 |       7 | FY2021-FY2026 |
 | campaign_members              | 5,233,404 |       5 | FY2021-FY2026 |
 | campaign_codes                |    29,249 |       3 |               |
 | passport_viewing              |   444,741 |       5 | FY2021-FY2026 |
@@ -355,20 +355,19 @@ in.
   zero amount) and 79 exact duplicate soft credits, and dropped constant
   and blank columns. These counts come from `data/README.md`, since the
   removed rows are no longer in the clean tables.
-- The legacy table holds 216,128 rows with no constituent; 216,128 of
-  them match a row with a constituent on source code, kind, type, date,
-  amount, state and zip. Draft PR \#4 removes them, pending the data
-  owner’s answer.
-- Soft credits hold 113 planted rows (79 with no recipient, 34 of \$0),
-  which drop out of giving per person.
+- Cleaning also removed 216,128 legacy rows with no constituent, each a
+  copy of a row with one (same source code, kind, type, date, amount,
+  state and zip), \$6,299,033 in all. The data owner confirmed on
+  October 8, 2026 that they are copies, not gifts. These counts come
+  from `data/README.md` and `data/data_sanitization.qmd`, section 7.
+- Cleaning also removed 113 planted soft credits (79 with no recipient,
+  34 of \$0), each a copy of a real credit. The data owner confirmed on
+  October 8, 2026 that they are copies. These counts come from
+  `data/README.md` and `data/data_sanitization.qmd`, section 3.
 - No legacy `source_code` matches a campaign code (0 matching rows).
 
 ## Open questions for PBS Utah
 
-- Are the copied rows (Unite rows with no donor, legacy rows with no
-  constituent) repeats of a gift, or meant as extra anonymous gifts?
-- Should the 113 planted soft-credit rows be dropped from the clean
-  table?
 - Is the group of interest every constituent, or only people who gave
   the year before? In FY2022-FY2026, 480 of 509 (94.3%) person-years in
   the range follow a gift the year before.

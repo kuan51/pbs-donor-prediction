@@ -262,9 +262,9 @@ Columns:
 
 | Column | Change | Why | How |
 |---|---|---|---|
-| `Credit ID` -> `credit_id` | none (text) | An identifier. Unique once duplicates are removed. | - |
+| `Credit ID` -> `credit_id` | none (text) | An identifier. Unique once duplicates are removed. Its prefix tells real credits (`SYN-SC`) from planted copies (`SYN-DEF`). | - |
 | `Designation Detail ID` -> `designation_detail_id` | none (text) | An identifier with 1,256 values. | - |
-| `Soft Credit Constituent ID` -> `constituent_id` | renamed; `"SYN-ORPHAN"` -> `NA`; stays text | Same key name as the constituents table, so joins need no name mapping. `SYN-ORPHAN` is a placeholder for "no matching constituent", which is what `NA` means. | `rename()`, `na_if()` |
+| `Soft Credit Constituent ID` -> `constituent_id` | renamed; stays text | Same key name as the constituents table, so joins need no name mapping. The placeholder `SYN-ORPHAN` ("no matching constituent") appears only on planted copies, which are removed (see Rows). | `rename()` |
 | `hard_credit_org_id` | text -> factor | 2 fixed categories. | `factor()` |
 | `hard_credit_org_type` | text -> factor | 2 fixed categories. The recognition rule filters on this. | `factor()` |
 | `credit_gift_type` | **dropped** | Constant placeholder: `"Payment"` in every row. | `select()` |
@@ -277,16 +277,27 @@ Rows:
 | Rule | Decision | Why |
 |---|---|---|
 | Exact duplicate rows | **Removed** (one copy kept) | The copies match their original in all 9 columns, so no value is lost. The student data dictionary says to remove exact duplicates before summing. |
-| Zero-amount rows (`credit_amount` = 0) | Kept as-is | They add nothing to a sum and stay visible. Filter `credit_amount > 0` when building the giving label. |
-| Orphan recipients (`SYN-ORPHAN`) | Rows kept, ID set to `NA` | See `constituent_id` above. |
+| Copies with no recipient (`SYN-DEF-unmatched_constituent`, 79 rows) | **Removed** | A copy of a real credit with `constituent_id` replaced by `SYN-ORPHAN`. Kept, their $30,768 is counted on top of the identical credits they repeat. |
+| Zero-amount copies (`SYN-DEF-nonpositive_amount`, 34 rows) | **Removed** | A copy of a real credit with `credit_amount` set to 0. Kept, they add no dollars but give the recipient an extra credit row. |
+
+The synthetic release plants 113 defect rows in this file, named the same way as in
+`unite_payments` (`SYN-DEF-<defect>-<number>`; a real credit is `SYN-SC-<number>`). A
+soft credit has no pointer to the row it copies, so the proof below matches each planted
+row to a real credit on every column except `credit_id` and the one field the defect
+breaks, and stops the render if any planted row has no such twin. The data's author
+confirmed on October 8, 2026 (PR #4 comment) that these rows are copies, not credits.
+`SYN-DEF` is a label of the synthetic generator: on data without it nothing is removed
+here, and the two checks below stop the render if a credit has no recipient or no
+positive amount.
+
+113 rows removed, besides the duplicates. Two columns removed.
 
 ### Code
 
 ```{r}
 #| label: soft-credits-clean
 soft_std <- standardize(soft_raw) |>
-  rename(constituent_id = soft_credit_constituent_id) |>
-  mutate(constituent_id = na_if(constituent_id, "SYN-ORPHAN"))
+  rename(constituent_id = soft_credit_constituent_id)
 
 soft_drop <- c("credit_gift_type", "credit_type")
 check_droppable(soft_std, soft_drop)
@@ -294,7 +305,27 @@ check_droppable(soft_std, soft_drop)
 soft_dups  <- soft_std[duplicated(soft_std), ]  # the extra copy of each duplicated row
 soft_dedup <- distinct(soft_std)
 
-soft_credits <- soft_dedup |>
+# Planted copies: credit_id names the defect. Prove each one is a copy before removing it:
+# some real credit matches it on every column except credit_id and the field the defect breaks.
+soft_copies <- soft_dedup |>
+  filter(str_starts(credit_id, "SYN-DEF-")) |>
+  mutate(defect = str_match(credit_id, "^SYN-DEF-(.+)-\\d+$")[, 2])
+soft_real <- soft_dedup |> filter(!str_starts(credit_id, "SYN-DEF-"))
+soft_broken <- c(unmatched_constituent = "constituent_id", nonpositive_amount = "credit_amount")
+soft_has_twin <- function(copies, broken) {
+  by <- setdiff(names(soft_dedup), c("credit_id", broken))
+  nrow(semi_join(copies, soft_real, by = by)) == nrow(copies)
+}
+stopifnot(
+  nrow(soft_copies) == 0 || all(soft_copies$defect %in% names(soft_broken)),
+  soft_has_twin(filter(soft_copies, defect == "unmatched_constituent"), "constituent_id"),
+  soft_has_twin(filter(soft_copies, defect == "nonpositive_amount"), "credit_amount"),
+  all(soft_copies$constituent_id[soft_copies$defect == "unmatched_constituent"] == "SYN-ORPHAN"),
+  all(as.numeric(soft_copies$credit_amount[soft_copies$defect == "nonpositive_amount"]) == 0),
+  !any(soft_real$constituent_id == "SYN-ORPHAN")
+)
+
+soft_credits <- soft_real |>
   select(-all_of(soft_drop)) |>
   mutate(
     across(c(hard_credit_org_id, hard_credit_org_type), factor),
@@ -313,10 +344,12 @@ soft_dups |>
   kable(caption = sprintf("soft_credits: %d exact duplicate rows removed, by fiscal year (July-June)",
                           nrow(soft_dups)))
 
-tibble(
-  rule = c("Recipient SYN-ORPHAN set to NA (rows kept)", "Zero-amount rows (kept)"),
-  rows = c(sum(soft_raw$`Soft Credit Constituent ID` == "SYN-ORPHAN"), sum(soft_credits$credit_amount == 0))
-) |> kable()
+soft_copies |>
+  mutate(field_that_differs = unname(soft_broken[defect])) |>
+  group_by(defect, field_that_differs) |>
+  summarise(rows_removed = n(), dollars_in_the_copies = sum(as.numeric(credit_amount)), .groups = "drop") |>
+  kable(format.args = list(big.mark = ","),
+        caption = sprintf("soft_credits: %d planted copies removed, by defect", nrow(soft_copies)))
 ```
 
 ### After
@@ -332,11 +365,13 @@ glimpse(soft_credits)
 ```{r}
 #| label: soft-credits-checks
 stopifnot(
-  nrow(soft_credits) == nrow(soft_raw) - nrow(soft_dups),
+  nrow(soft_credits) == nrow(soft_raw) - nrow(soft_dups) - nrow(soft_copies),
   ncol(soft_credits) == ncol(soft_raw) - length(soft_drop),
-  !anyDuplicated(soft_credits$credit_id)
+  !anyDuplicated(soft_credits$credit_id),
+  !any(is.na(soft_credits$constituent_id)),
+  all(soft_credits$credit_amount > 0)
 )
-check_no_new_na(soft_dedup, soft_credits)
+check_no_new_na(soft_real, soft_credits)
 finish("soft_credits", soft_raw, soft_credits)
 ```
 
@@ -562,13 +597,19 @@ The synthetic release plants 36,044 defect rows in this file. The `payment_id` o
 one names its defect (`SYN-DEF-<defect>-<number>`; a real payment is `SYN-PAY-<number>`).
 Each is a copy of a real payment: it carries that payment's `opportunity_id` and matches
 it in every column except `payment_id` and the one field the defect breaks (checked
-below). Keeping a copy counts its payment twice.
+below).
 
 | Rule | Decision | Why |
 |---|---|---|
-| Copies with no donor (`SYN-DEF-unmatched_constituent`, 33,733 rows) | **Removed** | A copy of a real payment with `donor_id` replaced by `SYN-ORPHAN`. Kept, they add $433,233 of revenue that was never given. |
+| Copies with no donor (`SYN-DEF-unmatched_constituent`, 33,733 rows) | **Removed** | A copy of a real payment with `donor_id` replaced by `SYN-ORPHAN`. Kept, their $433,233 is counted on top of the identical payments they repeat. |
 | Copies with no campaign code (`SYN-DEF-unmatched_campaign`, 1,225 rows) | **Removed** | A copy of a real payment with `marketing_code` replaced by `SYN-ORPHAN`. Kept, they count $14,297 twice for the same donors. |
 | Zero-amount copies (`SYN-DEF-nonpositive_amount`, 1,086 rows) | **Removed** | A copy of a real payment with `payment_amount` set to 0. Kept, they add no dollars but give the donor an extra payment row. |
+
+**Confirmed by the data's author.** The check below proves that each such row is a copy.
+It cannot prove what the copy is meant to stand for, so on October 8, 2026 the data's
+author was asked and confirmed (PR #4 comment): the no-donor copies are the same payment
+recorded twice, not a second payment from a donor who could not be matched. The other two
+kinds keep their donor, so they repeat a payment that donor already has.
 
 With the copies gone, every payment has a donor, a campaign code and a positive amount
 (checked below). `SYN-DEF` is a label of the synthetic generator. On data without it
@@ -694,8 +735,9 @@ release `constituent_id_2` is always the spouse of `constituent_id_1`). If you u
 these columns and then sum `payment_amount`, the same gift is counted twice.
 :::
 
-`ta_account_id` is **not** a key: one ID covers 1 to 13 payment rows. No column in this
-table identifies a row on its own.
+`ta_account_id` is **not** a key: the data dictionary calls it a primary key, but one ID
+covers many payment rows. Once the planted copies are removed (see Rows), `source_code`
+identifies a row (checked below).
 
 ### Before
 
@@ -711,27 +753,42 @@ Columns:
 
 | Column | Change | Why | How |
 |---|---|---|---|
-| `ta_account_id` | none (text) | An identifier, not unique. Rows that link to no constituent start with `SYN-UNMATCHED`. | - |
+| `ta_account_id` | none (text) | An identifier, not unique. Planted copies start with `SYN-UNMATCHED` and are removed (see Rows). | - |
 | `gift_kind` | text -> factor | 2 fixed categories: `Sustaining`, `One-Time`. | `factor()` |
 | `gift_type` | text -> factor | 6 fixed categories. | `factor()` |
 | `gift_date` | text -> Date | Enables date math and fiscal-year calculation. Same type as `unite_payments.credit_date`. | `as.Date()` |
-| `source_code` | none (text) | An identifier. | - |
+| `source_code` | none (text) | The key once the copies are removed: unique in every row. A planted copy carries the `source_code` of the row it copies. | - |
 | `payment_amount` | text -> numeric | Money. Same type as `unite_payments.payment_amount`, so the two can be stacked. | `as.numeric()` |
 | `state` | text -> factor | 43 fixed categories. Uses the same levels as `constituents.address_state`. | `factor(levels = ...)` |
 | `zip` | none (text) | A code, not a quantity. | - |
 | `pledge_time` | **dropped** | An exact copy of `gift_date` in every row (checked below). | `select()` |
-| `constituent_id_1` | none (text) | An ID. Blank (18%) becomes `NA`. | - |
+| `constituent_id_1` | none (text) | An ID. Blank only on the planted copies, which are removed (see Rows), so every row has one. | - |
 | `constituent_id_2` | none (text) | An ID. Blank (99%) becomes `NA`. | - |
 | 13 constant columns: `activity_type`, `campaign`, `initiative`, `effort`, `segment`, `activity`, `program_source`, `city`, `payment_method`, `technique_trans`, `source_category`, `communication_method`, `communication_type` | **dropped** | Each holds one placeholder value in every row (`"M"`, `"Q"`, `"0000"`, `"00"`, `"000"`, `"A"`, `"SYN"`, `"Synthetic City"`, `"Synthetic"`). | `select()` |
 | 20 empty columns: `source_description`, `county`, `program`, `premium_1_code` ... `premium_6_name`, `constituent_id_3` ... `constituent_id_7` | **dropped** | Blank in every row. | `select()` |
 
 Rows:
 
+This file holds 216,128 rows with no constituent. Each has a `ta_account_id` that starts
+`SYN-UNMATCHED` and repeats a row that does have a constituent: it carries that row's
+`source_code` and matches it in every column except `ta_account_id` and the constituent
+IDs, which are blank (checked below).
+
 | Rule | Decision | Why |
 |---|---|---|
-| Rows that link to no constituent (`constituent_id_1` blank) | Kept; ID is `NA` | They still count in legacy revenue totals, and drop out of donor-level joins on their own. |
+| Copies with no constituent (`ta_account_id` starts `SYN-UNMATCHED`, 216,128 rows) | **Removed** | Each repeats a row that has a constituent, with the constituent IDs blanked. Kept, their $6,299,033 is counted on top of the identical rows they repeat. They never reach a donor-level join, so no donor's history changes either way. |
 
-No rows removed. Thirty-four columns removed.
+**Confirmed by the data's author.** A row that repeats another row's `source_code`, date,
+amount, kind, type, state and zip is the same gift recorded twice, not a second gift. The
+data's author confirmed this on October 8, 2026 (PR #4 comment): these rows are copies of
+the linked rows that share their `source_code`, and they are not part of any constituent's
+giving.
+
+With the copies gone, every row has a constituent and `source_code` is unique (checked
+below). On data without `SYN-UNMATCHED` rows nothing is removed here, and those two
+checks stop the render if a row has no constituent or a `source_code` repeats.
+
+216,128 rows removed. Thirty-four columns removed.
 
 ### Code
 
@@ -752,7 +809,25 @@ ta_drop <- c(
 check_droppable(ta_std, ta_drop)
 stopifnot(identical(ta_std$pledge_time, ta_std$gift_date))
 
-team_approach_legacy_payments <- ta_std |>
+# Planted copies: ta_account_id starts SYN-UNMATCHED, source_code points at the real row.
+ta_copies <- ta_std |> filter(str_starts(ta_account_id, "SYN-UNMATCHED-"))
+ta_real   <- ta_std |> filter(!str_starts(ta_account_id, "SYN-UNMATCHED-"))
+
+# Prove each one is a copy before removing it: exactly one real row has its source_code,
+# the two match in every column except ta_account_id and the constituent IDs, and the
+# copy lists no constituent while the real row lists one.
+ta_id_cols   <- c("ta_account_id", paste0("constituent_id_", 1:7))
+ta_twins     <- ta_real[match(ta_copies$source_code, ta_real$source_code), ]
+same_or_both_blank <- function(a, b) (is.na(a) & is.na(b)) | (!is.na(a) & !is.na(b) & a == b)
+stopifnot(
+  !anyDuplicated(ta_real$source_code[ta_real$source_code %in% ta_copies$source_code]),
+  map_lgl(setdiff(names(ta_std), ta_id_cols),
+          \(col) all(same_or_both_blank(ta_copies[[col]], ta_twins[[col]]))),
+  is.na(ta_copies[paste0("constituent_id_", 1:7)]),
+  !is.na(ta_twins$constituent_id_1)
+)
+
+team_approach_legacy_payments <- ta_real |>
   select(-all_of(ta_drop), -pledge_time) |>
   mutate(
     across(c(gift_kind, gift_type), factor),
@@ -762,15 +837,33 @@ team_approach_legacy_payments <- ta_std |>
   )
 ```
 
-How the rows link to constituents. None were removed.
+Rows removed, and how the rows that are kept link to constituents:
 
 ```{r}
-#| label: ta-rules
+#| label: ta-removed
+ta_std |>
+  mutate(
+    fiscal_year = year(as.Date(gift_date)) + (month(as.Date(gift_date)) >= 7),
+    fiscal_year = if_else(fiscal_year < 1999, "1984-1998", as.character(fiscal_year)),
+    copy        = str_starts(ta_account_id, "SYN-UNMATCHED-"),
+    amount      = as.numeric(payment_amount)
+  ) |>
+  group_by(fiscal_year) |>
+  summarise(
+    rows_as_read    = n(),
+    copies_removed  = sum(copy),
+    rows_kept       = sum(!copy),
+    dollars_as_read = sum(amount),
+    dollars_kept    = sum(amount[!copy])
+  ) |>
+  kable(format.args = list(big.mark = ","),
+        caption = sprintf("team_approach_legacy_payments: %s planted copies removed, by fiscal year (July-June)",
+                          format(nrow(ta_copies), big.mark = ",")))
+
 team_approach_legacy_payments |>
   summarise(
-    rows                     = n(),
-    no_constituent_kept      = sum(is.na(constituent_id_1)),
-    one_constituent          = sum(!is.na(constituent_id_1) & is.na(constituent_id_2)),
+    rows_kept                = n(),
+    one_constituent          = sum(is.na(constituent_id_2)),
     two_constituents_spouses = sum(!is.na(constituent_id_2))
   ) |>
   kable(format.args = list(big.mark = ","))
@@ -791,16 +884,16 @@ glimpse(team_approach_legacy_payments)
 ta_ids <- na.omit(c(team_approach_legacy_payments$constituent_id_1,
                     team_approach_legacy_payments$constituent_id_2))
 stopifnot(
-  nrow(team_approach_legacy_payments) == nrow(ta_raw),
+  nrow(team_approach_legacy_payments) == nrow(ta_raw) - nrow(ta_copies),
   ncol(team_approach_legacy_payments) == ncol(ta_raw) - length(ta_drop) - 1,
   all(ta_ids %in% constituents$constituent_id),
-  # a second household member never appears without a first
-  !any(is.na(team_approach_legacy_payments$constituent_id_1) &
-       !is.na(team_approach_legacy_payments$constituent_id_2))
+  # with the copies gone, every row has a constituent and source_code is a key
+  !anyNA(team_approach_legacy_payments$constituent_id_1),
+  !anyDuplicated(team_approach_legacy_payments$source_code)
 )
-check_no_new_na(ta_std, team_approach_legacy_payments)
+check_no_new_na(ta_real, team_approach_legacy_payments)
 finish("team_approach_legacy_payments", ta_raw, team_approach_legacy_payments)
-rm(ta_raw, ta_std)
+rm(ta_raw, ta_std, ta_real, ta_twins)
 ```
 
 ## 8. campaign_members.csv

@@ -3,7 +3,8 @@
 **To:** Professor Jeff Webb
 **From:** Rex Linder, IS 6813 Group 4
 **Date:** October 7, 2026
-**About:** Pull requests [#3](https://github.com/kuan51/pbs-donor-prediction/pull/3) (merged) and [#4](https://github.com/kuan51/pbs-donor-prediction/pull/4) (draft) in our team repo
+**Updated:** October 10, 2026, with the answers (see the Answers section)
+**About:** Pull requests [#3](https://github.com/kuan51/pbs-donor-prediction/pull/3) (merged) and [#4](https://github.com/kuan51/pbs-donor-prediction/pull/4) in our team repo
 
 ## Summary
 
@@ -11,6 +12,7 @@ While cleaning the synthetic tables, we removed 36,044 Unite payments and propos
 Every one of these rows is a field-for-field copy of another row, with one link or value blanked out: the donor, the campaign code, the constituent, or the amount.
 We removed them so that totals do not count the same gift twice.
 For two of the groups, the data cannot tell us whether a copy is the same gift recorded twice or a second gift from someone who could not be matched, so we would like your answer on that (questions 1 and 2 below).
+Update, October 10: all four questions were answered; every group is a copy, and the answers are recorded below.
 The appendix lists the columns that hold only a placeholder in this release.
 
 ## What was removed
@@ -20,7 +22,7 @@ The appendix lists the columns that hold only a placeholder in this release.
 | `unite_payments.csv`                | `payment_id` starts `SYN-DEF-unmatched_constituent` | 33,733  | $433,233   | Donor (`donor_id` is `SYN-ORPHAN`)          | Removed (#3, merged) |
 | `unite_payments.csv`                | `payment_id` starts `SYN-DEF-unmatched_campaign`    | 1,225   | $14,297    | Campaign (`marketing_code` is `SYN-ORPHAN`) | Removed (#3, merged) |
 | `unite_payments.csv`                | `payment_id` starts `SYN-DEF-nonpositive_amount`    | 1,086   | $0         | Amount (set to 0)                           | Removed (#3, merged) |
-| `team_approach_legacy_payments.csv` | `ta_account_id` starts `SYN-UNMATCHED`              | 216,128 | $6,299,033 | Constituent (all seven ID columns blank)    | Proposed (#4, draft) |
+| `team_approach_legacy_payments.csv` | `ta_account_id` starts `SYN-UNMATCHED`              | 216,128 | $6,299,033 | Constituent (all seven ID columns blank)    | Removed (#4)         |
 
 Effect on the clean tables:
 
@@ -31,6 +33,7 @@ Effect on the clean tables:
 
 We kept the 113 labeled soft credits (79 with recipient `SYN-ORPHAN`, 34 at $0).
 They do not change any person's giving total.
+Update, October 10: they are confirmed copies (answer 2), and a follow-up pull request drops them.
 
 ## How we know they are copies
 
@@ -86,10 +89,27 @@ The data does not say what it stands for.
 
 ## Questions for you
 
-1. Are the `SYN-UNMATCHED` legacy rows extra gifts, or repeats of the row that shares their `source_code`? The student data dictionary (line 21) says only that "some legacy rows link to no constituent." PR #4 stays a draft until we know.
+1. Are the `SYN-UNMATCHED` legacy rows extra gifts, or repeats of the row that shares their `source_code`? The student data dictionary (line 21) says only that "some legacy rows link to no constituent." PR #4 stayed a draft until we knew.
 2. Same question for the 33,733 no-donor `SYN-DEF-unmatched_constituent` Unite rows. Are they anonymous payments, or repeats of the payment with the same `opportunity_id`?
 3. Were the `SYN-DEF` rows planted as a cleaning exercise? If so, could the Known issues section of the student data dictionary name them? It currently says "None at release," and line 21 lists only legacy rows and soft credits as unmatched links.
 4. If these rows are meant to be separate gifts, could a later release attach them to donors, or say that they should stay unlinked? That would let us test how much unlinked giving changes the target-range counts.
+
+## Answers (October 8, 2026)
+
+Professor Webb answered on PR #4 (comment of October 8, 2026).
+In his words, the analysis "was correct on every point I checked."
+
+1. The `SYN-UNMATCHED` legacy rows "are copies of the linked rows that share their `source_code`. They are not separate gifts and are not part of any constituent's giving." Removing them, as PR #4 does, is consistent with that.
+2. "The same holds for the `SYN-DEF` Unite rows with no donor, and for the `SYN-DEF` soft credits."
+3. "Yes, these rows were planted. The labels in their IDs were an oversight, not part of the design."
+4. "No. The data files will not change, and these rows stay unlinked."
+
+Two more points from the reply:
+
+- The student data dictionary's statement about links was an error: it "left out the Unite payments whose donor or marketing code matches nothing." He said a corrected dictionary is in the data repo and announced it on Canvas. As of October 10 the GitHub copy of the repo still shows the October 3 version (`3b93fa5`), so the line 21 link below points to the old wording.
+- On the placeholder columns in the appendix: channel, campaign type, timing and thank-you gifts "could well matter for who moves into the major-donor range," but this release did not model them and will not be extended to add them.
+
+What changed in our repo as a result: the cleaning notebook and `data/README.md` now state the copy rule as confirmed rather than as an assumption, PR #4 is out of draft, and the 113 planted soft credits will be dropped in a follow-up pull request.
 
 ## Appendix: columns that hold only a placeholder
 
@@ -130,7 +150,7 @@ We kept a list of every dropped column in our cleaning notebook so we can review
 ## Links
 
 - PR #3, Unite copies removed: [https://github.com/kuan51/pbs-donor-prediction/pull/3](https://github.com/kuan51/pbs-donor-prediction/pull/3)
-- PR #4, legacy copies (draft): [https://github.com/kuan51/pbs-donor-prediction/pull/4](https://github.com/kuan51/pbs-donor-prediction/pull/4)
+- PR #4, legacy copies: [https://github.com/kuan51/pbs-donor-prediction/pull/4](https://github.com/kuan51/pbs-donor-prediction/pull/4)
 - Cleaning notebook, Unite rule and proof: [data_sanitization.qmd L559-L606](https://github.com/kuan51/pbs-donor-prediction/blob/27dc3feb15e90d4f53811a9bbcd794f6601a4433/data/data_sanitization.qmd#L559-L606)
 - Cleaning notebook, legacy rule and proof (PR #4 branch): [data_sanitization.qmd L731-L787](https://github.com/kuan51/pbs-donor-prediction/blob/35927b9d48993aee8d0fa5d8a18e42f2ce4e7545/data/data_sanitization.qmd#L731-L787)
 - Student data dictionary, line 21 (expected unmatched links): [https://github.com/jefftwebb/donor_prediction_capstone_project/blob/3b93fa5a6e696d48b2343a74a3a0ad271ea239a7/docs/student_data_dictionary_synthetic.md#L21](https://github.com/jefftwebb/donor_prediction_capstone_project/blob/3b93fa5a6e696d48b2343a74a3a0ad271ea239a7/docs/student_data_dictionary_synthetic.md#L21)

@@ -33,10 +33,10 @@ answer, I rewrote the finding. Some checks changed the project:
   noticed that Claude was making assumptions about the duplicated data. As the data I am
   working with is synthetic, I looked closer at those rows and found it is actually unclear
   whether they are duplicates. They share the same values across many columns but lack the
-  IDs to link them for certain. They could be part of the synthetic generation, so how we
-  handle them needs to be clarified with Professor Webb. Until then, the findings label the
-  removal an assumption: PR #3 removes the Unite copies, draft PR #4 waits on the legacy ones,
-  and donor-level giving is the same either way (finding 19).
+  IDs to link them for certain. They could be part of the synthetic generation, so I asked
+  Professor Webb. The data's author confirmed on October 8, 2026 that they are copies, not
+  gifts. PR #3 removes the Unite copies and PR #4 the legacy ones, and donor-level giving is
+  the same either way (finding 19).
 - **`responded` is not a response (finding 45).** It looked like a predictor. A check showed it
   is computed from the same year's payments, so it restates the outcome. The same check on
   Passport rows and cultivation selection gave the same answer (findings 25, 32).
@@ -53,7 +53,7 @@ Added to as we go. Each one points to the section that shows the evidence.
 **Findings**
 
 1. **Keys hold.** Every documented key is unique. Solicitations have no key. Legacy
-   payments have one, `source_code`, once their copies are set aside (finding 19).
+   payments have one, `source_code`, since cleaning removed their copies (finding 19).
    Only `campaign_members` has exact duplicate rows: 56,689 repeat solicitations, kept
    on purpose. Their number matches chance (finding 47). ([Shape and keys](#shape-and-keys))
 2. **Time coverage.** Legacy payments run FY1984-FY2020 but have fewer than 200 rows a
@@ -83,9 +83,8 @@ Added to as we go. Each one points to the section that shows the evidence.
    removes them.** Each repeats one real payment with one field changed: no donor
    (33,733 rows, $433,233), no campaign code (1,225 rows, $14,297), or a zero amount
    (1,086 rows). The no-code copies are double counts by the giving fields of the
-   constituents table, which leave them out. The no-donor copies are treated as double
-   counts too. That is an assumption, because they could be meant as extra anonymous
-   payments.
+   constituents table, which leave them out. The data's author confirmed that the no-donor
+   copies are the same payment recorded twice (October 8, 2026).
    Since PR #3 the clean table has 1,686,654 payments totalling $19.6 million. The proof
    that each row is a copy is in `data/data_sanitization.qmd`, section 6.
    ([Unite payments](#unite-payments))
@@ -154,9 +153,10 @@ Added to as we go. Each one points to the section that shows the evidence.
 19. **Legacy rows with no constituent are copies.** All 216,128 repeat a row that has
     a constituent: same `source_code` (a serial number), kind, type, date, amount, state
     and zip. They put $6.3 million on top of the rows they repeat: $35.2 million with
-    them, $28.9 million without. Whether they are meant as extra anonymous gifts is a
-    question for Jeff. Donor-level giving is the same either way. Draft PR #4 removes
-    them. ([Rows with no constituent are copies](#rows-with-no-constituent-are-copies))
+    them, $28.9 million without. The data's author confirmed they are copies, not gifts
+    (October 8, 2026). PR #4 removes them, and the clean table holds 986,729 rows and
+    $28.9 million. Donor-level giving is the same either way.
+    ([Rows with no constituent are copies](#rows-with-no-constituent-are-copies))
 20. **A legacy year and a Unite year are recorded differently but add up the same way.**
     Every legacy giver-year has exactly one `One-Time` payment besides `Additional`
     gifts. A legacy sustainer pays monthly from July, usually for 3 to 5 months, then
@@ -247,9 +247,10 @@ Added to as we go. Each one points to the section that shows the evidence.
     FY2021-FY2025 are at $1,200 or more in FY2026 far more often (3.96% against 0.02%).
     At the same level of past giving the gap nearly closes: 0.38% against 0.33% at
     $250-599. ([Earlier soft credits and FY2026 giving](#earlier-soft-credits-and-fy2026-giving))
-43. **The soft-credit table holds 113 planted rows.** 79 with no recipient and 34 with a
-    zero amount each repeat one of the 3,953 real credits. The clean table still holds
-    them. ([Planted rows are copies of real credits](#planted-rows-are-copies-of-real-credits))
+43. **The raw soft-credit file held 113 planted rows.** 79 with no recipient and 34 with a
+    zero amount each repeat one of the 3,953 real credits. Cleaning removes them. The
+    data's author confirmed they are copies (October 8, 2026).
+    ([Planted rows are copies of real credits](#planted-rows-are-copies-of-real-credits))
 
 44. **Who has solicitation rows follows the same year's giving.** One-time donors have
     rows in every year they give. Sustainers do in 56.8% of giving years in FY2021, 83.7%
@@ -449,8 +450,8 @@ Added to as we go. Each one points to the section that shows the evidence.
 
 **Open questions**
 
-- Are the copied rows (legacy `SYN-UNMATCHED`, Unite no-donor) repeats of a gift, or
-  meant as extra anonymous gifts? Only Jeff can say. Draft PR #4 waits on the answer.
+- Answered October 8, 2026: the copied rows (legacy `SYN-UNMATCHED`, Unite no-donor) are
+  repeats, not extra gifts. PR #4 removes the legacy ones.
 - The two organizations have solicitation rows in all 12 of their organization-years
   (their 20 responses are about the chance number) and viewing rows in 3. Why is not
   known.
@@ -464,8 +465,8 @@ Added to as we go. Each one points to the section that shows the evidence.
   constituents table leaves out. Checked against the raw file, outside this notebook: 25
   of the 72 person-years a copy lifts over $250 have viewing rows, the rate of the $250
   level. Inferred. Which is intended? (Jeff)
-- Should the cleaning notebook drop the 113 planted soft-credit rows, as PR #3 did for
-  Unite?
+- Answered October 8, 2026: the 113 planted soft-credit rows are copies, and
+  cleaning now drops them.
 - Is the age floor of 18 at the first gift, and the step in `Unknown` gender at FY2021, how the
   data were meant to be made? (Jeff)
 - Do credits from `SYN-ORG-DAF` recur by design? Among people at $600-1,199 with a credit, 62.94%
@@ -610,8 +611,9 @@ bind_rows(
   theme(legend.position = "top")
 ```
 
-The legacy bars include 216,128 rows that are copies of other legacy rows
-(see [Rows with no constituent are copies](#rows-with-no-constituent-are-copies)).
+The legacy bars use the clean table, from which cleaning removed 216,128 copies of other
+legacy rows (count from `data/README.md`; see
+[Rows with no constituent are copies](#rows-with-no-constituent-are-copies)).
 
 ```{r}
 #| label: rows-by-fy
@@ -799,8 +801,8 @@ full_join(
   kable(format.args = list(big.mark = ","), caption = "Soft credits matched to organization payments")
 ```
 
-The 79 soft credits with no recipient are each a second credit on a payment that a
-real person was already credited for. Leaving them out loses no one's giving.
+The raw file held 79 soft credits with no recipient, each a second credit on a payment
+that a real person was already credited for. Cleaning removed them and lost no one's giving.
 
 ### Who appears where
 
@@ -1194,7 +1196,7 @@ Quality notes:
 ### Legacy payments
 
 One row per legacy gift from the old Team Approach system, FY1984 to FY2020:
-1,202,857 rows, 10 columns.
+986,729 rows, 10 columns.
 
 ```{r}
 #| label: legacy-columns
@@ -1205,36 +1207,24 @@ describe_tbl(legacy) |>
 
 #### Rows with no constituent are copies
 
-`source_code` is unique on the rows that have a constituent. Every row with no
-constituent carries the `source_code` of one of them, so the two can be laid side by
-side.
+Every row in the clean table has a constituent. Cleaning removed 216,128 rows with none,
+each a copy of a row that has one (same `source_code`, kind, type, date, amount, state and
+zip), $6,299,033 in all. The proof is in `data/data_sanitization.qmd`, section 7, and the
+data's author confirmed it on October 8, 2026. The counts come from `data/README.md` and
+that section, since the rows are gone from the clean table.
 
 ```{r}
 #| label: legacy-copies
-legacy_real   <- legacy |> filter(!is.na(constituent_id_1))
-legacy_copies <- legacy |> filter(is.na(constituent_id_1))
-legacy_twins  <- legacy_real[match(legacy_copies$source_code, legacy_real$source_code), ]
-shared_cols   <- c("gift_kind", "gift_type", "gift_date", "source_code", "payment_amount", "state", "zip")
-same_in_all   <- map(shared_cols, \(c) legacy_copies[[c]] == legacy_twins[[c]]) |> reduce(`&`)
+legacy_real <- legacy
 
 tibble(
-  check = c("Rows with a constituent",
-            "... with a source_code no other such row has",
-            "Rows with no constituent",
-            "... that share a source_code with a row that has a constituent",
-            "... and match it on kind, type, date, amount, state and zip",
-            "Dollars, all rows",
-            "Dollars, rows with a constituent",
-            "Dollars counted twice"),
-  n = c(nrow(legacy_real), n_distinct(legacy_real$source_code), nrow(legacy_copies),
-        sum(!is.na(legacy_twins$source_code)), sum(same_in_all, na.rm = TRUE),
-        sum(legacy$payment_amount), sum(legacy_real$payment_amount), sum(legacy_copies$payment_amount))
+  check = c("Rows with no constituent", "Rows whose source_code repeats"),
+  n = c(sum(is.na(legacy$constituent_id_1)), sum(duplicated(legacy$source_code)))
 ) |>
-  kable(format.args = list(big.mark = ","), caption = "Legacy rows with no constituent against the rows they copy")
+  kable(format.args = list(big.mark = ","), caption = "Legacy rows in the clean table (both expected 0)")
 ```
 
-Each row with no constituent repeats a row that has one. From here on only the rows
-with a constituent (`legacy_real`) are used, and `source_code` is their key.
+From here on `legacy_real` (the clean table) is used, and `source_code` is its key.
 
 #### Amounts and kinds
 
@@ -1421,10 +1411,10 @@ person_year |>
 
 Quality notes:
 
-- **Copies:** 216,128 rows with no constituent repeat a row that has one. They put
-  $6.3 million on top of the rows they repeat. Use rows with a constituent for anything
-  about donors.
-- **Key:** `source_code` is unique once the copies are gone. `ta_account_id` is not a key.
+- **Copies:** cleaning removed 216,128 rows with no constituent, each a copy of a row that
+  has one (confirmed by the data's author). They put $6.3 million on top of the rows they
+  repeat.
+- **Key:** `source_code` is unique. `ta_account_id` is not a key.
 - **Amounts** are whole dollars and small: the median gift is $8 and 31% are exactly $5.
   No zero or negative amounts.
 - **`One-Time` does not mean a one-time giver.** Every giver-year has exactly one
@@ -2240,15 +2230,17 @@ soft_credits |>
 
 #### Planted rows are copies of real credits
 
-The start of `credit_id` names three kinds of row. `SYN-SC` rows are real credits and
-the two `SYN-DEF` kinds are planted by the generator. The number in a real `credit_id`
-is the number in the `payment_id` of one organization payment. A planted row has a
-number of its own, so it is matched on its fields instead.
+The raw file held 113 planted rows, named `SYN-DEF-<defect>-<number>`: 79 with no
+recipient and 34 with a zero amount ($30,768 in all; counts from `data/README.md`). Cleaning
+removes them after proving that each matches a real credit on every field except the one
+its defect breaks (`data/data_sanitization.qmd`, section 3). The data's author confirmed
+on October 8, 2026 that they are copies. The clean table holds only real credits, and the
+number in a real `credit_id` is the number in the `payment_id` of one organization payment.
 
 ```{r}
 #| label: sc-planted
 sc_all  <- soft_credits |> mutate(org = as.character(hard_credit_org_id), fiscal_year = fy(credit_date))
-sc_real <- sc_all |> filter(str_starts(credit_id, "SYN-SC-"))
+sc_real <- sc_all   # every row in the clean table is a real credit
 sc_pay  <- org_payments[match(str_remove(sc_real$credit_id, "SYN-SC-"), str_remove(org_payments$payment_id, "SYN-PAY-")), ] |>
   transmute(payment_id, org = constituent_id, designation_detail_id, credit_date, credit_amount = payment_amount)
 sc_gift <- c("org", "designation_detail_id", "credit_date", "credit_amount")   # the gift
@@ -2264,27 +2256,28 @@ tribble(
   "... and that payment has the same organization, fund, date and amount", sum(rowSums(sc_pay[sc_gift] == sc_real[sc_gift]) == 4),
   "Organization payments with no real credit", sum(!(org_payments$payment_id %in% sc_pay$payment_id)),
   "Real credits that share organization, fund, date and amount with another real credit", sum(sc_twins(sc_real, sc_gift) > 1),
-  "No-recipient rows that match exactly one real credit on those four fields", sum(sc_twins(filter(sc_all, is.na(constituent_id)), sc_gift) == 1),
   "Real credits that share recipient, organization, fund and date with another real credit", sum(sc_twins(sc_real, sc_who) > 1),
-  "Zero-amount rows that match exactly one real credit on those four fields", sum(sc_twins(filter(sc_all, credit_amount == 0), sc_who) == 1)
+  "Credits with no recipient", sum(is.na(sc_all$constituent_id)),
+  "Credits at $0", sum(sc_all$credit_amount == 0)
 ) |>
-  kable(format.args = list(big.mark = ","), caption = "Real credits against organization payments, and planted rows against real credits")
+  kable(format.args = list(big.mark = ","), caption = "Real credits against organization payments")
 ```
 
 Every real credit has its own organization payment and no payment is left over, so a
 planted row has no payment of its own to stand for.
 
+Cleaning removed two kinds of planted row:
+
 - **No recipient (79 rows, $30,768):** by the dictionary, the recipient could not be
-  matched. Each matches exactly one real credit on organization, fund, date and amount.
+  matched. Each matched exactly one real credit on organization, fund, date and amount.
   That could be chance (57 real credits share those fields with another), but the payment
-  count decides it: each is a second credit for a gift a person already holds.
-- **Zero amount (34 rows):** each matches exactly one real credit on recipient,
-  organization, fund and date, and no two real credits share those. It is that credit
+  count decides it: each was a second credit for a gift a person already holds.
+- **Zero amount (34 rows):** each matched exactly one real credit on recipient,
+  organization, fund and date, and no two real credits share those. It was that credit
   again with the amount set to 0.
 
-Both kinds are left out from here on (`sc_real` holds the 3,953 real credits). No one's
-giving changes: one kind identifies no person and the other adds no dollars. What they are
-meant to stand for is a question for the data owner.
+`sc_real` is the clean table: the 3,953 real credits, and nothing is left out. No one's
+giving changed: one kind identified no person and the other added no dollars.
 
 #### Which gift goes through a sponsor
 
@@ -2468,12 +2461,12 @@ $600 to $1,199 (17 and 7 people). Only 8 reached $1,200 in those years with no c
 
 Quality notes:
 
-- **Planted rows:** 79 rows with no recipient and 34 with a zero amount each repeat a
-  real credit. The real credits are the 3,953 rows whose `credit_id` starts `SYN-SC`.
+- **Planted rows:** the raw file held 79 rows with no recipient and 34 with a zero amount,
+  each a repeat of a real credit. Cleaning removed them; the 3,953 rows left are all real.
 - **Key and link:** `credit_id` is unique. Its number is the `payment_id` number of the
   organization payment, so credit and payment pair one to one.
 - **Not revenue:** the real credits total $1,802,435, and each repeats an organization
-  payment already in `unite_payments`. The planted rows add $30,768 on top.
+  payment already in `unite_payments`. The planted rows would have added $30,768 on top.
 - **Part of a person's giving:** a soft credit counts toward the recipient's yearly
   total. Without soft credits FY2026 has 7 people at $1,200 or more, not 129.
 - **Repeated columns:** `hard_credit_org_id` and `hard_credit_org_type` are one column
@@ -2560,11 +2553,11 @@ tribble(
   "Unite", "+ real soft credits", nrow(sc_real), sum(sc_real$credit_amount),
   "Unite", "= person_year, FY2021-FY2026 (its rows are person-years)", sum(lv_py$fiscal_year >= 2021), sum(lv_py$total[lv_py$fiscal_year >= 2021]),
   "Unite", "Not added: the two organizations' payments, the same gifts as the real credits", nrow(org_payments), sum(org_payments$payment_amount),
-  "Unite", "Not added: planted soft credits (no recipient, or $0)", nrow(sc_all) - nrow(sc_real), sum(sc_all$credit_amount) - sum(sc_real$credit_amount),
+  "Unite", "Removed in cleaning: planted soft credits, no recipient or $0 (counts from data/README.md and data_sanitization.qmd, section 3)", 113, 30768,
   "Unite", "Every row of unite_payments, organizations included", nrow(unite_payments), sum(unite_payments$payment_amount),
   "Legacy", "Rows with a constituent", nrow(legacy_real), sum(legacy_real$payment_amount),
   "Legacy", "= person_year, FY1984-FY2020 (its rows are person-years)", sum(lv_py$fiscal_year < 2021), sum(lv_py$total[lv_py$fiscal_year < 2021]),
-  "Legacy", "Not added: copies with no constituent", nrow(legacy_copies), sum(legacy_copies$payment_amount)
+  "Legacy", "Removed in cleaning: copies with no constituent (counts from data/README.md and data_sanitization.qmd, section 7)", 216128, 6299033
 ) |>
   kable(format.args = list(big.mark = ","), caption = "What is in person_year and what is not")
 ```
@@ -3902,7 +3895,7 @@ unit is the person and the range is $1,200 to $25,000 (Decisions, at the top).
    one household would move the range in one household-year in the thirteen years FY2014-FY2026,
    a couple at $600 + $600 in FY2026 (findings 58 to 62).
 8. **The data hold planted rows and generator fingerprints.** Copies in Unite (removed by PR #3)
-   and legacy (draft PR #4), 113 planted soft credits still in the clean table, an age floor of
+   and legacy (PR #4), 113 planted soft credits (removed in cleaning), an age floor of
    18 at the first gift and an FY1999 edge to the records (findings 7, 19, 43, 73, 80).
 
 **What this means for the model**
@@ -3923,13 +3916,12 @@ unit is the person and the range is $1,200 to $25,000 (Decisions, at the top).
 - **The unit is the person.** The group's problem statement says household; it should be
   updated, or the group should agree to keep households (findings 58 to 62).
 - **Watch the data.** Payment counts change at the FY2021 system switch, but totals do not (finding
-  5), and 113 planted soft-credit rows are still in the clean table (finding 43).
+  5), and the 113 planted soft-credit rows are removed in cleaning (finding 43).
 
 **For the data owner**
 
 The open questions at the top list what only the data owner can settle. The ones that change
-how findings read: whether the copied rows are repeats or extra anonymous gifts (table dollars,
-not person-level giving), whether the solicitation and cultivation tables were built after the
+how findings read: whether the solicitation and cultivation tables were built after the
 year's giving was known, and whether credits from `SYN-ORG-DAF` recur by design.
 
 ## AI use note
