@@ -64,11 +64,11 @@ This list grows with the analysis. Each finding points to its evidence section.
 3. **FY2026 is complete.** Unite payments run to the end of June 2026, and June is low in
    every Unite year, including 2026. ([Is FY2026 complete?](#is-fy2026-complete))
 4. **Sustainers make 12 payments a year, but one has the label `Outright`.** Most
-   sustainer-years have 11 `Recurring` payments, none in June, plus one `Outright`
-   payment of the monthly amount on another date. Yearly totals are still whole, at 12
-   times the monthly amount. Counting `Recurring` rows undercounts
-   by one, and `Outright` does not mean a one-time donor. In 587 sustainer-years the
-   twelfth payment is instead a soft credit of the monthly amount.
+   sustainer-years have 11 `Recurring` payments, almost none in June, plus one `Outright`
+   payment of the monthly amount on another date. Yearly totals are still whole, at 12 times
+   the monthly amount. Counting `Recurring` rows undercounts by one, and `Outright` does not
+   mean a one-time donor. In 587 sustainer-years the twelfth payment is instead a soft credit
+   of the monthly amount.
    ([Is FY2026 complete?](#is-fy2026-complete), [Sustainers and one-time donors](#sustainers-and-one-time-donors))
 5. **The FY2021 system switch changes how gifts appear, not how much donors give.**
    Real payment rows jump from 108,131 (FY2020) to 235,483 (FY2021). Legacy
@@ -132,10 +132,10 @@ This list grows with the analysis. Each finding points to its evidence section.
     Amounts tables do not show) and 77% are $10 or less. Only 383 payments in six years are
     $1,200 or more: 346 paid by the two organizations (the gifts behind soft credits) and 37
     by people themselves. ([Amounts](#amounts), [Which gift goes through a sponsor](#which-gift-goes-through-a-sponsor))
-15. **Unite donors are sustainers or one-time donors.** Sustainers grow from 18,140
-    (FY2021) to 27,308 (FY2026) and give a median $72 a year. One-time donors number
-    10,000 to 12,700 a year and give a median $9 to $10. Sustainers give about 85% of the
-    dollars that people pay directly.
+15. **Unite donors are sustainers or one-time donors.** Sustainers grow from 18,140 (FY2021) to
+    27,308 (FY2026) and give a median $72 a year, $74 in FY2026. One-time donors number 9,946
+    to 12,677 a year and give a median $9 to $10. Sustainers give about 85% of the dollars that
+    people pay directly.
     ([Sustainers and one-time donors](#sustainers-and-one-time-donors))
 16. **The system switch doubled payments per donor, not donors.** FY2020 to FY2021:
     payments per donor go from 3.9 to 7.6, donors rise 10%, and dollars per donor stay
@@ -189,16 +189,16 @@ This list grows with the analysis. Each finding points to its evidence section.
     FY2021-FY2025, half of each year's givers have viewing rows (49.9% to 50.5%), against 2.5%
     to 3.2% of non-givers. That comparison is circular. The rows were built from giving
     (inferred). ([Viewers and givers](#viewers-and-givers))
-26. **The share with viewing rows drops at $250.** In FY2021-FY2025, 51.7% of giver-years
-    under $250 have rows, then about 30% at every higher level. It goes with a person's
-    own giving, not the couple's. ([Viewers and givers](#viewers-and-givers))
+26. **The share with viewing rows drops at $250.** In FY2021-FY2025, 51.7% of giver-years under
+    $250 have rows, then 24% to 36% at the higher levels. It goes with a person's own giving,
+    not the couple's. ([Viewers and givers](#viewers-and-givers))
 27. **FY2026 Passport rates differ from the five years before.** Givers under $250: 61.8%
     against 51.7%. Non-givers who gave in one of the two years before: 1.4% against 13.4%. The
     cause is unknown. ([Viewers and givers](#viewers-and-givers))
-28. **Viewing rows do not persist year to year.** Among people who gave under $250 in
-    both years, the gap in this year's share between those with and without rows the year
-    before runs from -1.2 to 1.6 points. For people who gave in all six years, the count of
-    years with rows looks like six coin flips. A giver's year with no rows looks like chance.
+28. **Viewing rows do not persist year to year.** Among people who gave under $250 in both
+    years, the gap in this year's share between those with and without rows the year before
+    runs from -1.2 to 1.6 points. For people who gave in all six years, the count of years with
+    rows looks like six coin flips. A giver's year with no rows looks like chance.
     ([From one year to the next](#from-one-year-to-the-next))
 29. **The viewing values encode the giving level too.** About 5% of rows are at a cap of
     `titles_viewed` and about 5% at a floor of `mean_percent_watched`. The caps change
@@ -232,10 +232,9 @@ This list grows with the analysis. Each finding points to its evidence section.
 37. **Row order in the cultivation file follows giving history.** The first five rows of
     a portfolio-year reach $1,200 the next year 28.1% of the time, the last 75 rows 1.5%.
     ([Row order follows giving history](#row-order-follows-giving-history))
-38. **Most people at $1,200 or more in the Unite years get there only with a soft
-    credit.** Through FY2020 everyone at $1,200 got there on direct payments. From FY2021,
-    78 to 122 people a year get there only with a soft credit and 2 to 26 on direct
-    payments alone. In FY2026 all 129 have a soft credit, and 122 fall below $1,200
+38. **Most people at $1,200 or more in the Unite years get there only with a soft credit.**
+    From FY2021, 78 to 122 people a year get there only with a soft credit and 2 to 26 on
+    direct payments alone. In FY2026 all 129 have a soft credit, and 122 fall below $1,200
     without it. Soft credits go to about 2% of a year's givers but are 71% to 88% of the
     dollars from people at $1,200 or more.
     ([Soft credits and the $1,200 line](#soft-credits-and-the-1200-line))
@@ -346,9 +345,9 @@ This list grows with the analysis. Each finding points to its evidence section.
     field follows the couple 0 times.
     ([Is a gift recorded twice, and whose is it?](#is-a-gift-recorded-twice-and-whose-is-it))
 62. **Counting a couple as one household barely moves the $1,200 line.** It changes one
-    household-year in FY2014-FY2026: FY2026 has 130 households against 129 people, from
-    one $600 + $600 couple. It moves the $250 line more: 515 household-years, and FY2026
-    has 2,704 households against 2,600 people at $250-599.
+    household-year in FY2014-FY2026: FY2026 has 130 households against 129 people, from one
+    $600 + $600 couple. It moves the $250 line more: FY2026 has 2,704 households against 2,600
+    people at $250-599.
     ([People against households, year by year](#people-against-households-year-by-year))
 
 63. **$600-1,199 is the doorway to $1,200.** From there, 16.6% (legacy pairs), 11.9%
@@ -465,6 +464,11 @@ This list grows with the analysis. Each finding points to its evidence section.
     Pearson is 0.189, and 0.516 without the 10 person-years above $25,000. In every pair
     of measures above 0.7, one derives from the other.
     ([Correlations between the numeric measures](#correlations-between-the-numeric-measures))
+84. **Payments spread evenly over weekdays and months, in small whole dollars.** Each day of
+    the week has 14.2% to 14.4% of Unite payments. Dollars have no December peak in either
+    system. Of 84,466 one-time payments by people, 100.0% are whole dollars and 2.32% are $25,
+    $50 or $100. These are marks of construction (inferred).
+    ([Weekdays, months and round amounts](#weekdays-months-and-round-amounts))
 
 **Decisions**
 
@@ -1231,6 +1235,66 @@ bind_rows(
         caption = "Payments, dollars and donors per fiscal year (legacy rows with a constituent)")
 ```
 
+#### Weekdays, months and round amounts
+
+Real giving clusters on weekdays and peaks at year end, in round amounts. The payments here do
+none of that.
+
+```{r}
+#| label: calendar-and-round-amounts
+unite_payments |>
+  count(weekday = wday(credit_date, label = TRUE, week_start = 1)) |>
+  mutate(share = percent(n / sum(n), 0.1)) |>
+  kable(format.args = list(big.mark = ","), caption = "Unite payments by day of the week")
+
+bind_rows(
+  legacy |>
+    filter(fy(gift_date) >= 2016) |>
+    transmute(system = "Legacy FY2016-FY2020", date = gift_date, payment_amount),
+  unite_payments |>
+    filter(!str_starts(constituent_id, "SYN-ORG")) |>
+    transmute(system = "Unite, people", date = credit_date, payment_amount)
+) |>
+  group_by(system, month = factor(month.abb[month(date)], month_order)) |>
+  summarise(dollars = sum(payment_amount), .groups = "drop_last") |>
+  mutate(share = percent(dollars / sum(dollars), 0.1)) |>
+  select(-dollars) |>
+  pivot_wider(names_from = month, values_from = share) |>
+  kable(caption = "Share of each system's dollars by calendar month")
+
+# A one-time donor-year has no Recurring payment. A sustainer's twelfth payment is Outright
+# (finding 4), so pledge_gift_type alone does not mark one-time donors.
+one_time <- unite_payments |>
+  filter(!str_starts(constituent_id, "SYN-ORG")) |>
+  group_by(constituent_id, fiscal_year = fy(credit_date)) |>
+  filter(all(pledge_gift_type == "Outright")) |>
+  ungroup()
+
+one_time |>
+  count(payment_amount, sort = TRUE) |>
+  mutate(share = percent(n / sum(n), 0.1)) |>
+  head(5) |>
+  kable(format.args = list(big.mark = ","), caption = "The five most common one-time payment amounts")
+
+one_time |>
+  summarise(payments = n(),
+            whole_dollars = percent(mean(payment_amount %% 1 == 0), 0.1),
+            multiple_of_5 = percent(mean(payment_amount %% 5 == 0), 0.1),
+            at_25_50_100 = percent(mean(payment_amount %in% c(25, 50, 100)), 0.01)) |>
+  kable(format.args = list(big.mark = ","), caption = "One-time payments by people: how round the amounts are")
+```
+
+- **Weekdays:** each day of the week has 14.2% to 14.4% of Unite payments, Sunday included.
+  Card and bank payments made by people cluster on weekdays.
+- **Months:** Unite dollars from people run 8.1% to 9.3% in every month but June (3.1%).
+  Legacy dollars fall from 12.5% in July to 6.0% in May. Neither system has a December peak
+  or a pledge-drive month.
+- **Amounts:** of 84,466 one-time payments by people, 100.0% are whole dollars and 2.32% are
+  $25, $50 or $100. Most common are $5, $6, $1, $7 and $2. Real one-time gifts pile up on $25,
+  $50 and $100.
+
+These are marks of construction (inferred) and say nothing about donors.
+
 #### Campaign fields
 
 ```{r}
@@ -1283,6 +1347,10 @@ Quality notes:
 - **No seasons apart from June:** unlike the legacy years, Unite payments are flat from July
   to May. June has about a quarter of a usual month's payments
   (see [Is FY2026 complete?](#is-fy2026-complete)).
+- **Even weekdays, flat months, small whole-dollar gifts (inferred):** payments spread evenly
+  over the seven days, and dollars have no December peak in either system. One-time payments
+  are small whole dollars, seldom $25, $50 or $100
+  (see [Weekdays, months and round amounts](#weekdays-months-and-round-amounts)).
 
 ### Legacy payments
 
@@ -3475,8 +3543,8 @@ regular constituents (17,360 of 144,670). The $1,200 line differs only in FY2026
 has 130 households against 129 people, and 128 against 127 inside $1,200 to $25,000
 ([Soft credits and the $1,200 line](#soft-credits-and-the-1200-line)). The
 difference comes from one couple, which reaches $1,200 only with the two spouses added. The
-$250 line moves more: 515 household-years are higher than the level of either spouse alone,
-514 at $250-599 and 1 at $1,200-1,999. FY2026 has 7,782 first-time households against 8,801
+$250 line moves more: 514 household-years at $250-599 are higher than the level of either
+spouse alone, and 1 at $1,200-1,999. FY2026 has 7,782 first-time households against 8,801
 first-time givers, because a new giver's spouse often gave in an earlier year. Households
 give again the next year 0.3 to 0.5 points more often than people (80.0% against 79.5% from
 FY2025). The gap fits a household giving again if either spouse does, with spouses seldom
@@ -3491,9 +3559,9 @@ both giving in the same year (inferred).
   household-years and 37,764 in FY2026 (4,009 and 586 fewer). FY2026 has 130 households
   at $1,200 or more and 128 inside the range, one more than (a). Both counts differ
   only in FY2026. FY2026 has 2,704 instead of 2,600 at $250-599, and 7,782
-  first-time households instead of 8,801 first-time givers. Across FY2014-FY2026, 515
-  household-years are higher than the level of either spouse alone. Giving again the next
-  year is 0.3 to 0.5 points higher.
+  first-time households instead of 8,801 first-time givers. Across FY2014-FY2026, 514
+  household-years at $250-599 are higher than the level of either spouse alone. Giving again
+  the next year is 0.3 to 0.5 points higher.
 
 Decided 2026-10-05: option (a), the person.
 
