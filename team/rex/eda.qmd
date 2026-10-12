@@ -142,8 +142,8 @@ This list grows with the analysis. Each finding points to its evidence section.
     near $95 to $99.
     ([Before and after the system switch](#before-and-after-the-system-switch))
 17. **FY2026, the last year, is bigger than the years before it.** Donors are up 16% and
-    dollars up 29% on FY2025, after four years of slow growth. People at $1,200 or more
-    go from 86 to 129.
+    dollars, soft credits included, up 29% on FY2025, after four years of slow growth.
+    People at $1,200 or more go from 86 to 129.
     ([Before and after the system switch](#before-and-after-the-system-switch))
 18. **Unite columns `gift_type`, `tender_type` and `campaign_name` add little.**
     `gift_type` restates giving history, with rare exceptions. `tender_type` is one label
@@ -2588,7 +2588,7 @@ Quality notes:
 
 ### Soft credits
 
-One row per soft credit, FY2021 to FY2026: 4,066 rows, 7 columns. A soft credit names
+One row per soft credit, FY2021 to FY2026: 3,953 rows, 7 columns. A soft credit names
 the person behind a gift that an organization paid, such as a donor-advised fund (DAF).
 
 ```{r}
