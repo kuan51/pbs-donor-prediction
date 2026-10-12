@@ -8,6 +8,8 @@ format:
     toc-location: left
     toc-title: "Contents"
     embed-resources: true
+    code-fold: true
+    code-summary: "Show the code"
 execute:
   warning: false
   message: false
