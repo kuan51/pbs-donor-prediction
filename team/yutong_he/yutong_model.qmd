@@ -1,0 +1,378 @@
+---
+title: "PBS Utah Donor Prediction: Individual Modeling Notebook"
+author: "Yutong He"
+date: "2026-10-22"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: false
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+  cache: false
+---
+
+# Introduction
+
+PBS Utah wants to identify constituents who are likely to reach at least $1,200 in recognized giving during a future fiscal year. Recognized giving is the sum of positive direct payments and positive soft credits linked to a constituent. The response is binary: 1 when recognized giving is at least $1,200 in the target fiscal year and 0 otherwise. Fiscal years run from July through June.
+
+The unit of analysis is one constituent in one target fiscal year. To prevent data leakage, every predictor is based only on the previous fiscal year. Current snapshot fields such as `major_donor_class_pbs_utah` and `sustainer_pbs_utah` are not used. I compare a simple prior-year giving benchmark with a fuller logistic regression and a decision tree. Model development uses rolling, out-of-time validation, and FY2026 is held out as the final test year.
+
+# Setup
+
+```{r}
+library(tidyverse)
+library(lubridate)
+library(rpart)
+
+set.seed(6813)
+
+payments <- readRDS("data/r/unite_payments.rds")
+soft_credits <- readRDS("data/r/soft_credits.rds")
+```
+
+# Data preparation
+
+The cleaned payment and soft-credit files begin at different grains, so I aggregate each to constituent-fiscal-year before joining them. Soft credits contribute to recognized giving but are not treated as additional PBS Utah revenue.
+
+```{r}
+payment_year <- payments |>
+  transmute(
+    constituent_id = as.character(constituent_id),
+    gift_date = as.Date(credit_date),
+    amount = as.numeric(payment_amount)
+  ) |>
+  filter(!is.na(constituent_id), !is.na(gift_date), amount > 0) |>
+  mutate(fiscal_year = year(gift_date) + if_else(month(gift_date) >= 7, 1L, 0L)) |>
+  group_by(constituent_id, fiscal_year) |>
+  summarise(
+    hard_giving = sum(amount),
+    payment_count = n(),
+    gift_days = n_distinct(gift_date),
+    .groups = "drop"
+  )
+
+soft_year <- soft_credits |>
+  transmute(
+    constituent_id = as.character(constituent_id),
+    gift_date = as.Date(credit_date),
+    amount = as.numeric(credit_amount)
+  ) |>
+  filter(!is.na(constituent_id), !is.na(gift_date), amount > 0) |>
+  mutate(fiscal_year = year(gift_date) + if_else(month(gift_date) >= 7, 1L, 0L)) |>
+  group_by(constituent_id, fiscal_year) |>
+  summarise(
+    soft_giving = sum(amount),
+    soft_credit_count = n(),
+    .groups = "drop"
+  )
+
+giving_year <- full_join(
+  payment_year,
+  soft_year,
+  by = c("constituent_id", "fiscal_year")
+) |>
+  mutate(
+    across(
+      c(hard_giving, payment_count, gift_days, soft_giving, soft_credit_count),
+      ~replace_na(.x, 0)
+    ),
+    recognized_giving = hard_giving + soft_giving,
+    target = as.integer(recognized_giving >= 1200)
+  )
+
+giving_year |>
+  filter(fiscal_year %in% 2021:2026) |>
+  group_by(fiscal_year) |>
+  summarise(
+    active_donors = n(),
+    target_donors = sum(target),
+    target_rate = mean(target),
+    .groups = "drop"
+  )
+```
+
+The modeling population is prior-year active donors. This population is appropriate for renewal and upgrade outreach and is less sparse than scoring every constituent. For each target year, prior-year features are joined to the target-year outcome. A donor with no recognized giving in the target year receives an outcome of zero.
+
+```{r}
+prior_year_features <- giving_year |>
+  filter(fiscal_year %in% 2021:2025) |>
+  transmute(
+    constituent_id,
+    target_fy = fiscal_year + 1L,
+    prior_hard_giving = hard_giving,
+    prior_soft_giving = soft_giving,
+    prior_recognized_giving = recognized_giving,
+    prior_payment_count = payment_count,
+    prior_gift_days = gift_days,
+    prior_soft_credit_count = soft_credit_count,
+    prior_target = target
+  )
+
+two_year_lag <- giving_year |>
+  filter(fiscal_year %in% 2020:2024) |>
+  transmute(
+    constituent_id,
+    target_fy = fiscal_year + 2L,
+    lag2_recognized_giving = recognized_giving,
+    lag2_target = target
+  )
+
+target_year_outcome <- giving_year |>
+  filter(fiscal_year %in% 2022:2026) |>
+  transmute(
+    constituent_id,
+    target_fy = fiscal_year,
+    target_recognized_giving = recognized_giving,
+    target
+  )
+
+model_data <- prior_year_features |>
+  left_join(two_year_lag, by = c("constituent_id", "target_fy")) |>
+  left_join(target_year_outcome, by = c("constituent_id", "target_fy")) |>
+  mutate(
+    target_recognized_giving = replace_na(target_recognized_giving, 0),
+    target = replace_na(target, 0L),
+    lag2_recognized_giving = replace_na(lag2_recognized_giving, 0),
+    lag2_target = replace_na(lag2_target, 0L),
+    prior_soft_share = if_else(
+      prior_recognized_giving > 0,
+      prior_soft_giving / prior_recognized_giving,
+      0
+    ),
+    log_prior_hard = log1p(prior_hard_giving),
+    log_prior_soft = log1p(prior_soft_giving),
+    log_prior_recognized = log1p(prior_recognized_giving),
+    log_lag2_recognized = log1p(lag2_recognized_giving),
+    distance_to_1200 = pmax(0, 1200 - prior_recognized_giving)
+  ) |>
+  distinct(constituent_id, target_fy, .keep_all = TRUE)
+
+model_data |>
+  count(target_fy, target) |>
+  group_by(target_fy) |>
+  mutate(percent = n / sum(n)) |>
+  ungroup()
+```
+
+# Evaluation functions
+
+The positive class is rare, so accuracy can look high even when a model finds no future major donors. I therefore emphasize PR AUC, ROC AUC, recall, lift in the top 10% of scores, and precision among the top 500 constituents. The last measure connects model performance to a possible outreach capacity.
+
+```{r}
+roc_auc_manual <- function(actual, probability) {
+  n_pos <- sum(actual == 1)
+  n_neg <- sum(actual == 0)
+  if (n_pos == 0 || n_neg == 0) return(NA_real_)
+  ranks <- rank(probability, ties.method = "average")
+  (sum(ranks[actual == 1]) - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)
+}
+
+pr_auc_manual <- function(actual, probability) {
+  if (sum(actual == 1) == 0) return(NA_real_)
+  ord <- order(probability, decreasing = TRUE)
+  y <- actual[ord]
+  precision <- cumsum(y) / seq_along(y)
+  recall <- cumsum(y) / sum(y)
+  sum(diff(c(0, recall)) * precision)
+}
+
+classification_metrics <- function(actual, probability, threshold = 0.50) {
+  predicted <- as.integer(probability >= threshold)
+  top_10_n <- max(1, ceiling(length(probability) * 0.10))
+  top_10_index <- order(probability, decreasing = TRUE)[seq_len(top_10_n)]
+  top_500_n <- min(500, length(probability))
+  top_500_index <- order(probability, decreasing = TRUE)[seq_len(top_500_n)]
+  prevalence <- mean(actual)
+
+  tibble(
+    roc_auc = roc_auc_manual(actual, probability),
+    pr_auc = pr_auc_manual(actual, probability),
+    accuracy = mean(predicted == actual),
+    recall = ifelse(sum(actual == 1) == 0, NA_real_,
+                    sum(predicted == 1 & actual == 1) / sum(actual == 1)),
+    precision = ifelse(sum(predicted == 1) == 0, NA_real_,
+                       sum(predicted == 1 & actual == 1) / sum(predicted == 1)),
+    capture_at_10 = ifelse(sum(actual == 1) == 0, NA_real_,
+                           sum(actual[top_10_index] == 1) / sum(actual == 1)),
+    lift_at_10 = ifelse(prevalence == 0, NA_real_,
+                        mean(actual[top_10_index]) / prevalence),
+    precision_at_500 = mean(actual[top_500_index])
+  )
+}
+```
+
+# Modeling functions
+
+The benchmark uses only previous-year recognized giving. The full logistic model adds the hard/soft composition, frequency, number of gift days, prior target status, and two-year-lag giving. The decision tree can capture nonlinear thresholds and interactions.
+
+```{r}
+fit_models <- function(training_data) {
+  list(
+    benchmark = glm(
+      target ~ log_prior_recognized,
+      data = training_data,
+      family = binomial(),
+      control = glm.control(maxit = 100)
+    ),
+    logistic = glm(
+      target ~ log_prior_hard + log_prior_soft + prior_payment_count +
+        prior_gift_days + prior_soft_credit_count + prior_soft_share +
+        prior_target + log_lag2_recognized + lag2_target + distance_to_1200,
+      data = training_data,
+      family = binomial(),
+      control = glm.control(maxit = 100)
+    ),
+    tree = rpart(
+      factor(target, levels = c(0, 1)) ~
+        log_prior_hard + log_prior_soft + prior_payment_count +
+        prior_gift_days + prior_soft_credit_count + prior_soft_share +
+        prior_target + log_lag2_recognized + lag2_target + distance_to_1200,
+      data = training_data,
+      method = "class",
+      control = rpart.control(cp = 0.001, minsplit = 50, maxdepth = 6)
+    )
+  )
+}
+
+predict_models <- function(fits, new_data) {
+  tree_matrix <- predict(fits$tree, newdata = new_data, type = "prob")
+  tree_probability <- if ("1" %in% colnames(tree_matrix)) {
+    tree_matrix[, "1"]
+  } else {
+    rep(0, nrow(new_data))
+  }
+
+  tibble(
+    constituent_id = new_data$constituent_id,
+    target_fy = new_data$target_fy,
+    actual = new_data$target,
+    benchmark = predict(fits$benchmark, newdata = new_data, type = "response"),
+    logistic = predict(fits$logistic, newdata = new_data, type = "response"),
+    tree = tree_probability
+  )
+}
+
+score_prediction_set <- function(predictions, estimate_label) {
+  bind_rows(
+    classification_metrics(predictions$actual, predictions$benchmark) |>
+      mutate(model = "Prior-year benchmark"),
+    classification_metrics(predictions$actual, predictions$logistic) |>
+      mutate(model = "Full logistic regression"),
+    classification_metrics(predictions$actual, predictions$tree) |>
+      mutate(model = "Decision tree")
+  ) |>
+    mutate(estimate = estimate_label) |>
+    select(model, estimate, everything())
+}
+```
+
+# Rolling out-of-time validation
+
+Random row splits could put the same donor in both training and validation and can also let later years predict earlier years. Instead, each validation year is predicted only from earlier target years: FY2023 is predicted from FY2022, FY2024 from FY2022-FY2023, and FY2025 from FY2022-FY2024.
+
+```{r}
+validation_predictions <- map_dfr(2023:2025, function(validation_year) {
+  training_data <- model_data |>
+    filter(target_fy < validation_year)
+  validation_data <- model_data |>
+    filter(target_fy == validation_year)
+
+  fits <- fit_models(training_data)
+  predict_models(fits, validation_data)
+})
+
+validation_results <- score_prediction_set(
+  validation_predictions,
+  "Rolling out-of-time validation (FY2023-FY2025)"
+) |>
+  arrange(desc(pr_auc))
+
+validation_results
+```
+
+```{r}
+validation_results |>
+  select(model, pr_auc, roc_auc, lift_at_10, precision_at_500) |>
+  pivot_longer(-model, names_to = "metric", values_to = "value") |>
+  ggplot(aes(x = reorder(model, value), y = value, fill = model)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~metric, scales = "free_y") +
+  coord_flip() +
+  labs(
+    title = "Rolling out-of-time validation performance",
+    x = NULL,
+    y = NULL
+  ) +
+  theme_minimal()
+```
+
+# Final FY2026 test
+
+The final models are trained on target years FY2022-FY2025. FY2026 is not used for model selection or fitting and therefore provides the final out-of-time performance estimate.
+
+```{r}
+development_data <- model_data |>
+  filter(target_fy <= 2025)
+
+test_data <- model_data |>
+  filter(target_fy == 2026)
+
+final_fits <- fit_models(development_data)
+
+development_predictions <- predict_models(final_fits, development_data)
+test_predictions <- predict_models(final_fits, test_data)
+
+in_sample_results <- score_prediction_set(
+  development_predictions,
+  "In-sample FY2022-FY2025"
+)
+
+test_results <- score_prediction_set(
+  test_predictions,
+  "Held-out FY2026"
+)
+
+bind_rows(in_sample_results, test_results) |>
+  arrange(model, estimate)
+```
+
+# Interpretation
+
+The model chosen for operational use should first beat the prior-year benchmark on rolling validation PR AUC and top-of-list lift, and should then show similar performance on the untouched FY2026 test set. A large gap between in-sample and FY2026 results would indicate overfitting or a change in donor behavior.
+
+```{r}
+logistic_odds_ratios <- tibble(
+  feature = names(coef(final_fits$logistic)),
+  odds_ratio = exp(coef(final_fits$logistic))
+) |>
+  filter(feature != "(Intercept)") |>
+  arrange(desc(abs(log(odds_ratio))))
+
+logistic_odds_ratios
+
+tree_importance <- enframe(
+  final_fits$tree$variable.importance,
+  name = "feature",
+  value = "importance"
+) |>
+  mutate(relative_importance = importance / sum(importance)) |>
+  arrange(desc(relative_importance))
+
+tree_importance
+```
+
+# Results and business use
+
+The validation and FY2026 tables show whether engineered historical features improve ranking beyond previous-year giving alone. PR AUC is the main statistical measure because future $1,200 donors are rare. `lift_at_10` describes how much more concentrated target donors are in the highest-scored 10% than in the whole eligible population. `precision_at_500` estimates the share of successful prospects if PBS Utah can contact 500 people.
+
+The final scores should be used to prioritize outreach, not to replace fundraiser judgment. Before deployment, PBS Utah should choose a contact-list size based on staffing and campaign cost, review the highest-scored records, and monitor performance by fiscal year.
+
+This analysis has several limitations. It scores only prior-year active donors, so it supports renewal and upgrade outreach rather than new-donor acquisition. Soft credits represent recognition rather than additional revenue, and their business interpretation should be confirmed. The synthetic data demonstrate the method but should not be interpreted as real donor behavior. Future work could add lagged campaign response, Passport activity, and legacy history, then test whether each feature block improves out-of-time lift.
+
+# AI use note
+
+I used ChatGPT to help structure the Quarto notebook, draft R code for feature engineering and out-of-time validation, and identify checks for data leakage. I verified the work by reviewing the cleaned data fields, reconciling the target definition with the merged EDA, running every code chunk in R, comparing the benchmark and candidate model metrics, and confirming that target-year information was not used as a predictor.
