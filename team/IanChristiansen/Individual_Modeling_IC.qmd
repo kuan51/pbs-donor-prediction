@@ -1,0 +1,3534 @@
+---
+title: "PBS Utah Individual Modeling"
+author: "Ian Christiansen"
+course: "IS 6813-001"
+format: html
+editor: visual
+---
+
+## 1. Load the Cleaned Datasets
+Load the nine cleaned PBS Utah datasets from the project repository. These datasets will support donor segmentation, feature engineering, major donor prediction, and contact effectiveness modeling.
+```{r}
+#| label: load-data
+#| message: false
+#| warning: false
+
+# Load the nine cleaned datasets
+campaign_codes <- readRDS("data/r/campaign_codes.rds")
+campaign_members <- readRDS("data/r/campaign_members.rds")
+constituents_w_memberships <- readRDS("data/r/constituents_w_memberships.rds")
+cultivation <- readRDS("data/r/cultivation.rds")
+officer_portfolios <- readRDS("data/r/officer_portfolios.rds")
+passport_viewing <- readRDS("data/r/passport_viewing.rds")
+soft_credits <- readRDS("data/r/soft_credits.rds")
+team_approach_legacy_payments <- readRDS("data/r/team_approach_legacy_payments.rds")
+unite_payments <- readRDS("data/r/unite_payments.rds")
+
+cat("All nine PBS Utah datasets loaded successfully.")
+```
+
+## 2. Explore Variables for Donor Segmentation
+Examine the available variables to identify potential relationships in historical giving behavior and donor characteristics.
+```{r}
+#| label: inspect-variables
+
+# Examine historical donation variables
+names(unite_payments)
+
+# Examine donor demographic and membership variables
+names(constituents_w_memberships)
+```
+
+## 3. Historical Donor Giving Patterns
+Examining historical donation activity to identify patterns in donor behavior. This analysis will provide the foundation for feature engineering and unsupervised learning. PBS Utah's fiscal year runs from July 1 through June 30. We first assign each donation to its corresponding fiscal year.
+```{r}
+#| label: annual-giving
+#| message: false
+#| warning: false
+
+# Create fiscal year from payment date
+unite_payments$fiscal_year <-
+  as.integer(format(unite_payments$credit_date, "%Y")) +
+  (as.integer(format(unite_payments$credit_date, "%m")) >= 7)
+
+# Verify the fiscal year calculation
+head(unite_payments[, c("credit_date", "fiscal_year")])
+```
+
+### 3.1 Total Annual Giving by Donor
+Aggregate individual payment transactions by donor and fiscal year to calculate total annual giving. This allows us to examine giving behavior over time and identify potential major donors.
+```{r}
+#| label: donor-annual-totals
+#| message: false
+#| warning: false
+
+# Calculate annual giving for each donor
+donor_annual <- aggregate(
+  payment_amount ~ constituent_id + fiscal_year,
+  data = unite_payments,
+  FUN = sum,
+  na.rm = TRUE
+)
+
+# Rename the annual giving variable
+names(donor_annual)[3] <- "annual_giving"
+
+# Examine the results
+head(donor_annual)
+
+# Count donor-year observations
+nrow(donor_annual)
+```
+
+### 3.2 Annual Giving Distribution
+Examine the distribution of annual giving to understand donor behavior and identify the proportion of donor-year observations reaching the $1,200–$24,000 major giving threshold.
+```{r}
+#| label: giving-distribution
+#| message: false
+#| warning: false
+
+# Categorize donors by annual giving level
+donor_annual$giving_level <- ifelse(
+  donor_annual$annual_giving < 1200,
+  "Below $1,200",
+  ifelse(
+    donor_annual$annual_giving <= 24000,
+    "$1,200–$24,000",
+    "Above $24,000"
+  )
+)
+
+# Count observations in each giving category
+giving_counts <- table(donor_annual$giving_level)
+
+# Calculate percentages
+giving_summary <- data.frame(
+  Giving_Level = names(giving_counts),
+  Donor_Years = as.integer(giving_counts),
+  Percentage = round(
+    100 * as.integer(giving_counts) / nrow(donor_annual),
+    2
+  )
+)
+
+# Display results
+giving_summary
+```
+
+### 3.3 Examine Legacy Payment History
+In addition to Unite payments, PBS Utah maintains historical legacy payment records. Examine these records to understand their structure and coverage before incorporating them into a donor-level analysis.
+```{r}
+#| label: legacy-payments
+#| message: false
+#| warning: false
+
+# Examine available legacy payment variables
+names(team_approach_legacy_payments)
+
+# Examine date range of legacy payments
+range(team_approach_legacy_payments$gift_date, na.rm = TRUE)
+
+# Compare with Unite payment date range
+range(unite_payments$credit_date, na.rm = TRUE)
+```
+
+### 3.4 Legacy Donor Identification
+Examine how donors are identified in the legacy dataset. Some payments reference two constituents, potentially representing a shared household donation. Understanding this structure is necessary to avoid double-counting contributions.
+```{r}
+#| label: legacy-donor-identification
+#| message: false
+#| warning: false
+
+# Count payments with a primary constituent ID
+sum(!is.na(team_approach_legacy_payments$constituent_id_1))
+
+# Count payments with a secondary constituent ID
+sum(!is.na(team_approach_legacy_payments$constituent_id_2))
+
+# Count payments associated with two constituents
+sum(
+  !is.na(team_approach_legacy_payments$constituent_id_1) &
+  !is.na(team_approach_legacy_payments$constituent_id_2)
+)
+```
+
+### 3.5 Historical Legacy Annual Giving
+Aggregate historical legacy payments by primary constituent and fiscal year. Shared household gifts are counted only once in this preliminary analysis. This provides a historical giving summary for examining long-term donor patterns.
+```{r}
+#| label: legacy-annual-giving
+#| message: false
+#| warning: false
+
+# Create working copy of legacy payments
+legacy <- team_approach_legacy_payments
+
+# Assign fiscal year based on gift date
+legacy$fiscal_year <-
+  as.integer(format(legacy$gift_date, "%Y")) +
+  (as.integer(format(legacy$gift_date, "%m")) >= 7)
+
+# Aggregate giving by primary donor and fiscal year
+legacy_annual <- aggregate(
+  payment_amount ~ constituent_id_1 + fiscal_year,
+  data = legacy,
+  FUN = sum,
+  na.rm = TRUE
+)
+
+# Rename columns
+names(legacy_annual) <- c(
+  "constituent_id",
+  "fiscal_year",
+  "annual_giving"
+)
+
+# Examine historical giving
+head(legacy_annual)
+
+# Count donor-year observations
+nrow(legacy_annual)
+
+# Examine fiscal year coverage
+range(legacy_annual$fiscal_year)
+```
+
+### 3.6 Combine Historical Donor Giving Data
+Combine the legacy and Unite annual giving datasets to create a consolidated historical giving dataset spanning FY1984 through FY2026. Legacy household gifts are currently attributed to the primary constituent only to avoid double-counting revenue.
+```{r}
+#| label: combine-giving-history
+#| message: false
+#| warning: false
+
+# Combine legacy and Unite annual giving records
+giving_history <- rbind(
+  legacy_annual[, c("constituent_id", "fiscal_year", "annual_giving")],
+  donor_annual[, c("constituent_id", "fiscal_year", "annual_giving")]
+)
+
+# Examine combined historical giving
+head(giving_history)
+
+# Count total donor-year observations
+nrow(giving_history)
+
+# Check fiscal year coverage
+range(giving_history$fiscal_year)
+
+# Check for duplicate donor-year records
+sum(duplicated(giving_history[, c("constituent_id", "fiscal_year")]))
+```
+
+### 3.7 Historical Major Giving Trends
+Examine annual giving patterns across fiscal years to identify trends in donor behavior and the frequency of major gifts. This analysis helps us understand the historical characteristics of donors contributing between $1,200 and $24,000 annually.
+```{r}
+#| label: historical-giving-trends
+#| message: false
+#| warning: false
+
+# Summarize giving patterns for each fiscal year
+yearly_summary <- do.call(rbind, lapply(
+  split(giving_history, giving_history$fiscal_year),
+  function(df) {
+    data.frame(
+      Fiscal_Year = df$fiscal_year[1],
+      Donor_Years = nrow(df),
+      Major_Donors = sum(
+        df$annual_giving >= 1200 &
+        df$annual_giving <= 24000,
+        na.rm = TRUE
+      ),
+      Above_24000 = sum(
+        df$annual_giving > 24000,
+        na.rm = TRUE
+      )
+    )
+  }
+))
+
+# Calculate percentage reaching the major giving level
+yearly_summary$Major_Donor_Pct <- round(
+  100 * yearly_summary$Major_Donors /
+    yearly_summary$Donor_Years,
+  2
+)
+
+# Display the most recent 12 fiscal years
+tail(yearly_summary, 12)
+```
+
+### 3.8 Investigating Changes in Historical Giving
+The historical analysis revealed a substantial decrease in major giving beginning in FY2021, coinciding with the transition from Legacy to Unite payment records. We compare giving distributions across this transition to investigate potential differences in the datasets.
+```{r}
+#| label: giving-transition
+#| message: false
+#| warning: false
+
+# Compare giving patterns surrounding the transition
+comparison_data <- subset(
+  giving_history,
+  fiscal_year %in% c(2019, 2020, 2021, 2022)
+)
+
+# Calculate summary statistics by fiscal year
+transition_summary <- do.call(rbind, lapply(
+  split(comparison_data, comparison_data$fiscal_year),
+  function(df) {
+    data.frame(
+      Fiscal_Year = df$fiscal_year[1],
+      Donor_Years = nrow(df),
+      Total_Giving = round(sum(df$annual_giving), 2),
+      Median_Giving = median(df$annual_giving),
+      Average_Giving = round(mean(df$annual_giving), 2),
+      Maximum_Giving = max(df$annual_giving)
+    )
+  }
+))
+
+# Display comparison
+transition_summary
+```
+
+## 4. Unsupervised Learning: Donor Segmentation
+The objective of unsupervised learning is to identify meaningful groups of donors based on historical giving behavior.
+
+### 4.1 Develop Historical Donor Features
+Constructing a donor-level dataset using recency, frequency, and monetary giving characteristics. To prevent future information from influencing our analysis, we use giving history through FY2025 and reserve FY2026 for subsequent prediction evaluation.
+```{r}
+#| label: donor-features
+#| message: false
+#| warning: false
+
+# Use historical giving through FY2025
+history_pre2026 <- subset(
+  giving_history,
+  fiscal_year <= 2025
+)
+
+# Calculate total historical giving per donor
+donor_totals <- aggregate(
+  annual_giving ~ constituent_id,
+  data = history_pre2026,
+  FUN = sum
+)
+
+names(donor_totals)[2] <- "total_historical_giving"
+
+# Identify the last fiscal year each donor contributed
+donor_last_year <- aggregate(
+  fiscal_year ~ constituent_id,
+  data = history_pre2026,
+  FUN = max
+)
+
+names(donor_last_year)[2] <- "last_gift_year"
+
+# Count how many fiscal years each donor contributed
+donor_frequency <- aggregate(
+  fiscal_year ~ constituent_id,
+  data = history_pre2026,
+  FUN = length
+)
+
+names(donor_frequency)[2] <- "years_with_gifts"
+
+# Combine historical giving features
+donor_features <- merge(
+  donor_totals,
+  donor_last_year,
+  by = "constituent_id"
+)
+
+donor_features <- merge(
+  donor_features,
+  donor_frequency,
+  by = "constituent_id"
+)
+
+# Calculate recency
+donor_features$years_since_last_gift <-
+  2025 - donor_features$last_gift_year
+
+# Calculate average giving per active fiscal year
+donor_features$average_giving_per_active_year <- round(
+  donor_features$total_historical_giving /
+    donor_features$years_with_gifts,
+  2
+)
+
+# Examine donor-level features
+head(donor_features)
+
+# Count unique donors
+nrow(donor_features)
+```
+
+### 4.2 Examine Donor Feature Distributions
+Before developing a unsupervised learning model, examine the distributions of historical giving characteristics. Understanding the variation in donor recency, frequency, and monetary contributions will help guide feature selection, transformation, and scaling.
+```{r}
+#| label: feature-distributions
+#| message: false
+#| warning: false
+
+# Select donor characteristics for analysis
+rfm_features <- donor_features[, c(
+  "total_historical_giving",
+  "years_with_gifts",
+  "years_since_last_gift",
+  "average_giving_per_active_year"
+)]
+
+# Examine descriptive statistics
+summary(rfm_features)
+
+# Examine giving amount percentiles
+quantile(
+  donor_features$total_historical_giving,
+  probs = c(0, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99, 1),
+  na.rm = TRUE
+)
+
+# Check missing values
+colSums(is.na(rfm_features))
+```
+
+### 4.3 Examine Relationships Between Donor Features
+Examine correlations between historical donor characteristics to identify relationships that may influence donor segmentation. Because monetary giving variables are highly skewed, we apply logarithmic transformations before calculating correlations.
+```{r}
+#| label: feature-correlations
+#| message: false
+#| warning: false
+#| fig-width: 10
+#| fig-height: 7
+
+library(ggplot2)
+
+# Apply logarithmic transformations to reduce skewness
+rfm_log <- log1p(rfm_features)
+
+# Calculate correlations between donor features
+feature_correlations <- cor(rfm_log)
+
+# Display correlation matrix
+round(feature_correlations, 3)
+
+# Convert correlation matrix to plotting format
+cor_df <- as.data.frame(as.table(feature_correlations))
+
+names(cor_df) <- c("Feature_X", "Feature_Y", "Correlation")
+
+# Create readable variable labels
+feature_labels <- c(
+  "Total Historical Giving",
+  "Years With Gifts",
+  "Years Since Last Gift",
+  "Average Giving per Active Year"
+)
+
+# Apply clean labels
+cor_df$Feature_X <- factor(
+  cor_df$Feature_X,
+  levels = colnames(feature_correlations),
+  labels = feature_labels
+)
+
+cor_df$Feature_Y <- factor(
+  cor_df$Feature_Y,
+  levels = rev(rownames(feature_correlations)),
+  labels = rev(feature_labels)
+)
+
+# Create professional correlation heatmap
+ggplot(cor_df, aes(
+  x = Feature_X,
+  y = Feature_Y,
+  fill = Correlation
+)) +
+  geom_tile(
+    color = "white",
+    linewidth = 1,
+    width = 0.98,
+    height = 0.98
+  ) +
+  geom_text(
+    aes(
+      label = sprintf("%.2f", Correlation),
+      color = abs(Correlation) > 0.6
+    ),
+    size = 4.5,
+    fontface = "bold"
+  ) +
+  scale_color_manual(
+    values = c("FALSE" = "#222222", "TRUE" = "white"),
+    guide = "none"
+  ) +
+  scale_fill_gradient2(
+    low = "#B23A48",
+    mid = "white",
+    high = "#2563EB",
+    midpoint = 0,
+    limits = c(-1, 1),
+    name = "Correlation"
+  ) +
+  coord_fixed() +
+  labs(
+    title = "Historical Donor Feature Correlations",
+    subtitle = "Relationships between transformed donor giving characteristics",
+    x = NULL,
+    y = NULL,
+    caption = "Pearson correlations calculated using log-transformed variables"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      size = 16
+    ),
+    plot.subtitle = element_text(
+      size = 11,
+      color = "gray40"
+    ),
+    axis.text.x = element_text(
+      angle = 35,
+      hjust = 1,
+      size = 10
+    ),
+    axis.text.y = element_text(
+      size = 10
+    ),
+    panel.grid = element_blank(),
+    legend.position = "right",
+    plot.caption = element_text(
+      size = 9,
+      color = "gray50"
+    )
+  )
+```
+
+The correlation analysis reveals strong positive relationships between total historical giving, average annual giving (0.89), and giving frequency (0.77). Additionally, giving recency is negatively correlated with total historical giving (-0.43), suggesting that more recently active donors tend to contribute more. These findings support using recency, frequency, and average annual giving as key features for donor segmentation while reducing redundancy between highly correlated variables.
+
+
+### 4.4 Prepare Features for Clustering
+Based on the correlation analysis, selected three primary characteristics for donor segmentation: giving recency, giving frequency, and average annual giving. Total historical giving is excluded from the initial clustering model to reduce redundancy with average giving.
+
+Apply logarithmic transformations to reduce skewness and standardize the variables so each contributes comparably to the clustering algorithm.
+```{r}
+#| label: prepare-clustering
+#| message: false
+#| warning: false
+
+# Select features for clustering
+cluster_features <- donor_features[, c(
+  "years_since_last_gift",
+  "years_with_gifts",
+  "average_giving_per_active_year"
+)]
+
+# Apply logarithmic transformations
+cluster_log <- log1p(cluster_features)
+
+# Standardize features for clustering
+cluster_scaled <- scale(cluster_log)
+
+# Examine standardized variables
+head(round(cluster_scaled, 2))
+
+# Verify standardization
+round(colMeans(cluster_scaled), 3)
+round(apply(cluster_scaled, 2, sd), 3)
+
+# Count donors available for clustering
+nrow(cluster_scaled)
+```
+
+### 4.5 Determine the Optimal Number of Clusters
+Before applying K-means clustering, we use the Elbow Method to evaluate the appropriate number of donor segments. This method compares within-cluster variation across different cluster counts to identify a balance between model simplicity and clustering performance.
+
+To improve computational efficiency, use a reproducible random sample of 5,000 donors for the initial evaluation.
+```{r}
+#| label: elbow-method
+#| message: false
+#| warning: false
+#| fig-width: 9
+#| fig-height: 5
+
+library(ggplot2)
+
+# Set seed for reproducibility
+set.seed(123)
+
+# Select a sample of 5,000 donors
+sample_indices <- sample(
+  seq_len(nrow(cluster_scaled)),
+  size = min(5000, nrow(cluster_scaled))
+)
+
+cluster_sample <- cluster_scaled[sample_indices, , drop = FALSE]
+
+# Calculate within-cluster sum of squares
+wss <- sapply(1:8, function(k) {
+  kmeans(
+    cluster_sample,
+    centers = k,
+    nstart = 10
+  )$tot.withinss
+})
+
+# Create results table
+elbow_results <- data.frame(
+  Clusters = 1:8,
+  WSS = wss
+)
+
+# Visualize Elbow Method
+ggplot(elbow_results, aes(x = Clusters, y = WSS)) +
+  geom_line(color = "#2563EB", linewidth = 1.2) +
+  geom_point(color = "#2563EB", size = 3) +
+  scale_x_continuous(breaks = 1:8) +
+  labs(
+    title = "Optimal Number of Donor Clusters",
+    subtitle = "Elbow Method for K-Means Donor Segmentation",
+    x = "Number of Clusters (K)",
+    y = "Within-Cluster Sum of Squares",
+    caption = "Based on a random sample of 5,000 donors"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 16),
+    plot.subtitle = element_text(color = "gray40"),
+    panel.grid.minor = element_blank()
+  )
+```
+The Elbow Method indicates the most significant reduction in within-cluster variation when moving from one to two clusters and further improvement up to approximately four clusters. From this point the curve begins to flatten out . This means that the benefits of additional groups have diminishing returns . Based on these results, four clusters were selected for the initial K-means model in an effort to balance segmentation quality and interpretability. This method will help in identifying different patterns of historical donor behavior and will help in future feature engineering and major donor prediction.
+
+### 4.6 K-Means Donor Segmentation
+Based on the Elbow Method, we select 4 clusters for the initial donor segmentation model. K-means clustering groups donors according to similarities in giving recency, frequency, and average annual giving.
+
+Then examine each cluster's characteristics to identify meaningful donor segments and potential opportunities for future fundraising efforts.
+```{r}
+#| label: kmeans-clustering
+#| message: false
+#| warning: false
+
+# Set seed for reproducibility
+set.seed(123)
+
+# Fit K-means using four clusters
+donor_kmeans <- kmeans(
+  cluster_scaled,
+  centers = 4,
+  nstart = 15,
+  iter.max = 100
+)
+
+# Assign each donor to a cluster
+donor_features$cluster <- factor(donor_kmeans$cluster)
+
+# Count donors in each cluster
+cluster_counts <- as.data.frame(
+  table(donor_features$cluster)
+)
+
+names(cluster_counts) <- c("cluster", "donors")
+
+# Calculate median donor characteristics by cluster
+cluster_medians <- aggregate(
+  cbind(
+    total_historical_giving,
+    years_with_gifts,
+    years_since_last_gift,
+    average_giving_per_active_year
+  ) ~ cluster,
+  data = donor_features,
+  FUN = median
+)
+
+# Combine cluster sizes and characteristics
+cluster_summary <- merge(
+  cluster_counts,
+  cluster_medians,
+  by = "cluster"
+)
+
+# Calculate percentage of donors in each cluster
+cluster_summary$percentage <- round(
+  100 * cluster_summary$donors / nrow(donor_features),
+  1
+)
+
+# Display results
+knitr::kable(
+  cluster_summary,
+  digits = 1,
+  caption = "Donor Segmentation: Cluster Characteristics"
+)
+```
+
+### 4.7 Visualize Donor Segments
+The K-means model identified 4 distinct donor segments based on historical giving recency, frequency, and monetary value. We assign descriptive names to each cluster to improve interpretation and illustrate the distribution of donors across the segments.
+```{r}
+#| label: cluster-visualization
+#| message: false
+#| warning: false
+#| fig-width: 10
+#| fig-height: 6
+
+library(ggplot2)
+
+# Assign descriptive names to the four clusters
+segment_names <- c(
+  "1" = "Lapsed Repeat Donors",
+  "2" = "Loyal Established Donors",
+  "3" = "Lapsed Small Donors",
+  "4" = "Recently Active Donors"
+)
+
+# Add segment names to donor data
+donor_features$segment <- unname(
+  segment_names[as.character(donor_features$cluster)]
+)
+
+# Add segment names to cluster summary
+cluster_summary$segment <- unname(
+  segment_names[as.character(cluster_summary$cluster)]
+)
+
+# Visualize donor distribution
+ggplot(
+  cluster_summary,
+  aes(
+    x = reorder(segment, donors),
+    y = donors,
+    fill = segment
+  )
+) +
+  geom_col(width = 0.65, show.legend = FALSE) +
+  geom_text(
+    aes(label = scales::comma(donors)),
+    hjust = -0.15,
+    size = 4,
+    fontface = "bold"
+  ) +
+  coord_flip() +
+  scale_y_continuous(
+    labels = scales::comma,
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  scale_fill_brewer(palette = "Set2") +
+  labs(
+    title = "PBS Utah Donor Segmentation",
+    subtitle = "Distribution of 135,793 historical donors across four segments",
+    x = NULL,
+    y = "Number of Donors",
+    caption = "Segments derived from K-means clustering using historical giving through FY2025"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      size = 16
+    ),
+    plot.subtitle = element_text(
+      color = "gray40"
+    ),
+    axis.text.y = element_text(
+      size = 11
+    ),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+```
+The K-means model identified four segments of donors with distinct historical giving patterns. The biggest group is Lapsed Small Donors (44,410) and the smallest is Loyal Established Donors (24,659). The Loyal Established and Recently Active segments have more giving history and more recent activity – and may be worth exploring for future fundraising. These results provide a foundation for assessing which donor characteristics are associated with future contributions.
+
+### 4.8 Evaluate Donor Segments Against FY2026 Giving
+Compare donor segments developed using historical data through FY2025 against actual giving behavior in FY2026.
+
+This analysis examines whether certain segments exhibit higher donation rates and a greater likelihood of reaching the $1,200–$24,000 annual giving level.
+```{r}
+#| label: cluster-validation
+#| message: false
+#| warning: false
+
+# Extract actual FY2026 donation totals
+fy2026_giving <- subset(
+  donor_annual,
+  fiscal_year == 2026,
+  select = c("constituent_id", "annual_giving")
+)
+
+names(fy2026_giving)[2] <- "giving_2026"
+
+# Merge future giving with historical donor segments
+validation_data <- merge(
+  donor_features[, c("constituent_id", "segment")],
+  fy2026_giving,
+  by = "constituent_id",
+  all.x = TRUE
+)
+
+# Treat donors without FY2026 payment records as zero giving
+validation_data$giving_2026[
+  is.na(validation_data$giving_2026)
+] <- 0
+
+# Identify donation outcomes
+validation_data$donated_2026 <-
+  validation_data$giving_2026 > 0
+
+validation_data$major_donor_2026 <-
+  validation_data$giving_2026 >= 1200 &
+  validation_data$giving_2026 <= 24000
+
+# Compare outcomes across segments
+segment_performance <- do.call(
+  rbind,
+  lapply(
+    split(validation_data, validation_data$segment),
+    function(df) {
+      data.frame(
+        Segment = df$segment[1],
+        Donors = nrow(df),
+        Donated = sum(df$donated_2026),
+        Donation_Rate = round(
+          100 * mean(df$donated_2026), 2
+        ),
+        Major_Donors = sum(df$major_donor_2026),
+        Major_Donor_Rate = round(
+          100 * mean(df$major_donor_2026), 3
+        )
+      )
+    }
+  )
+)
+
+# Display results
+knitr::kable(
+  segment_performance,
+  caption = "FY2026 Donation Performance by Historical Donor Segment"
+)
+```
+The FY2026 validation results show a clear difference in giving behavior across the four historic donor segments. The donation rate of Recently Active Donors was the highest (62.29%), followed by the Loyal Established Donors (33.87%). By comparison, donation rates were <4% in each of the lapsed donor segments. The results indicate that donation recency and frequency are good predictors of future donation behavior. But the small number of major donors means there is a need for more evaluation to create a reliable major-donor prediction model.
+
+### 4.9 Visualize Future Donation Rates by Segment
+Visualize FY2026 donation rates across the four historical donor segments to assess whether the unsupervised learning model identified meaningful differences in future giving behavior.
+```{r}
+#| label: segment-donation-rates
+#| message: false
+#| warning: false
+#| fig-width: 10
+#| fig-height: 6
+
+library(ggplot2)
+
+# Plot future donation rates by donor segment
+ggplot(
+  segment_performance,
+  aes(
+    x = reorder(Segment, Donation_Rate),
+    y = Donation_Rate,
+    fill = Segment
+  )
+) +
+  geom_col(
+    width = 0.65,
+    show.legend = FALSE
+  ) +
+  geom_text(
+    aes(label = paste0(Donation_Rate, "%")),
+    hjust = -0.2,
+    size = 4.5,
+    fontface = "bold"
+  ) +
+  coord_flip() +
+  scale_y_continuous(
+    breaks = seq(0, 70, 10),
+    labels = function(x) paste0(x, "%"),
+    limits = c(0, 70)
+  ) +
+  scale_fill_brewer(palette = "Set2") +
+  labs(
+    title = "FY2026 Donation Rates by Historical Donor Segment",
+    subtitle = "Comparing future giving behavior across four K-means clusters",
+    x = NULL,
+    y = "Donation Rate (%)",
+    caption = "Segments developed using historical giving through FY2025"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      size = 16
+    ),
+    plot.subtitle = element_text(
+      color = "gray40"
+    ),
+    axis.text.y = element_text(size = 11),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+```
+The FY2026 results demonstrate substantial differences in donation rates across the four donor segments. Recently Active Donors exhibited the highest donation rate (62.29%), followed by Loyal Established Donors (33.87%). Both lapsed donor segments had donation rates below 4%, highlighting the importance of historical giving recency and frequency. These findings suggest that donor segmentation can provide valuable predictive features for identifying individuals most likely to contribute in future fiscal years.
+
+## 5. Supervised Learning: Predicting Future Donors
+The next phase uses historical donor characteristics identified through unsupervised learning to predict future donation behavior. Our objective is to estimate donation likelihood and identify donors with the greatest potential to reach the \$1,200–\$24,000 annual giving level.
+
+### 5.1 Prepare the Prediction Outcomes
+Combine historical donor features through FY2025 with observed FY2026 donation outcomes. FY2026 will be reserved for evaluating predictive performance, while earlier fiscal years will be used to develop the supervised models.
+```{r}
+#| label: supervised-targets
+#| message: false
+#| warning: false
+
+# Combine historical features with FY2026 outcomes
+model_2026 <- merge(
+  donor_features,
+  validation_data[, c(
+    "constituent_id",
+    "giving_2026",
+    "donated_2026",
+    "major_donor_2026"
+  )],
+  by = "constituent_id",
+  all.x = TRUE
+)
+
+# Verify every historical donor has an outcome
+stopifnot(
+  nrow(model_2026) == nrow(donor_features),
+  !anyNA(model_2026$donated_2026)
+)
+
+# Summarize prediction outcomes
+outcome_summary <- data.frame(
+  Outcome = c(
+    "Any Donation",
+    "Major Giving ($1,200-$24,000)"
+  ),
+  Positive_Donors = c(
+    sum(model_2026$donated_2026),
+    sum(model_2026$major_donor_2026)
+  ),
+  Percentage = round(
+    100 * c(
+      mean(model_2026$donated_2026),
+      mean(model_2026$major_donor_2026)
+    ),
+    4
+  )
+)
+
+# Display results
+knitr::kable(
+  outcome_summary,
+  caption = "FY2026 Supervised Prediction Outcomes"
+)
+```
+
+### 5.2 Construct Historical Training and Validation Data
+Build a supervised prediction model by creating historical donor-year observations from past fiscal year giving behavior. Each observation consists of donor characteristics known prior to the prediction year and the actual giving outcome in that year. Training will be FY2022-FY2024, validation on FY2025, and FY2026 will be for final testing. This will reduce the risk of data leakage and gives a more realistic evaluation of future predictions of donations.
+```{r}
+#| label: historical-training-data
+#| message: false
+#| warning: false
+
+# Function to create features for a prediction year
+create_training_year <- function(target_year) {
+
+  # Use only giving history before the target year
+  past <- subset(
+    giving_history,
+    fiscal_year < target_year
+  )
+
+  # Historical total giving
+  totals <- aggregate(
+    annual_giving ~ constituent_id,
+    data = past,
+    FUN = sum
+  )
+  names(totals)[2] <- "total_historical_giving"
+
+  # Most recent giving year
+  recent <- aggregate(
+    fiscal_year ~ constituent_id,
+    data = past,
+    FUN = max
+  )
+  names(recent)[2] <- "last_gift_year"
+
+  # Number of active giving years
+  frequency <- aggregate(
+    fiscal_year ~ constituent_id,
+    data = past,
+    FUN = length
+  )
+  names(frequency)[2] <- "years_with_gifts"
+
+  # Combine donor features
+  features <- merge(totals, recent, by = "constituent_id")
+  features <- merge(features, frequency, by = "constituent_id")
+
+  # Engineer recency and monetary features
+  features$years_since_last_gift <-
+    (target_year - 1) - features$last_gift_year
+
+  features$average_giving_per_active_year <-
+    features$total_historical_giving /
+    features$years_with_gifts
+
+  # Actual donation outcomes in target year
+  outcomes <- subset(
+    donor_annual,
+    fiscal_year == target_year,
+    select = c("constituent_id", "annual_giving")
+  )
+
+  names(outcomes)[2] <- "actual_giving"
+
+  # Include historical donors who did not donate
+  results <- merge(
+    features,
+    outcomes,
+    by = "constituent_id",
+    all.x = TRUE
+  )
+
+  results$actual_giving[is.na(results$actual_giving)] <- 0
+
+  # Define prediction targets
+  results$donated <- as.integer(results$actual_giving > 0)
+
+  results$major_donor <- as.integer(
+    results$actual_giving >= 1200 &
+    results$actual_giving <= 24000
+  )
+
+  results$target_year <- target_year
+
+  return(results)
+}
+
+# Construct historical donor-year observations
+training_panel <- do.call(
+  rbind,
+  lapply(2022:2025, create_training_year)
+)
+
+# Assign chronological training and validation periods
+training_panel$data_split <- ifelse(
+  training_panel$target_year == 2025,
+  "Validation",
+  "Training"
+)
+
+# Summarize outcomes by year
+training_summary <- aggregate(
+  cbind(donated, major_donor) ~ target_year,
+  data = training_panel,
+  FUN = sum
+)
+
+training_summary$Total_Donors <- as.integer(
+  table(training_panel$target_year)
+)
+
+training_summary$Donation_Rate <- round(
+  100 * training_summary$donated /
+    training_summary$Total_Donors,
+  2
+)
+
+# Display historical training summary
+knitr::kable(
+  training_summary,
+  caption = "Historical Supervised Learning Training Data"
+)
+```
+
+### 5.3 Logistic Regression Benchmark Model
+Train a logistic regression model to predict the probability that a donor makes a contribution in the next fiscal year. The model predicts based on recency, frequency and average annual giving in the past. Compare its performance to a baseline model that predicts the same probability of donation for every donor. To test our models’ predictive power on future donations, models are trained on FY2022-FY2024 data and tested on FY2025 data.
+```{r}
+#| label: logistic-benchmark
+#| message: false
+#| warning: false
+
+# Separate training and validation datasets
+train_data <- subset(
+  training_panel,
+  data_split == "Training"
+)
+
+valid_data <- subset(
+  training_panel,
+  data_split == "Validation"
+)
+
+# Benchmark: historical donation rate
+baseline_probability <- mean(train_data$donated)
+
+valid_data$baseline_prob <- baseline_probability
+
+# Train logistic regression model
+logistic_model <- glm(
+  donated ~
+    log1p(years_since_last_gift) +
+    log1p(years_with_gifts) +
+    log1p(average_giving_per_active_year),
+  data = train_data,
+  family = binomial()
+)
+
+# Predict FY2025 donation probabilities
+valid_data$logistic_prob <- predict(
+  logistic_model,
+  newdata = valid_data,
+  type = "response"
+)
+
+# Function to calculate ROC AUC
+calculate_auc <- function(actual, predicted) {
+
+  positive <- actual == 1
+
+  # Convert counts to numeric to prevent integer overflow
+  n_pos <- as.numeric(sum(positive))
+  n_neg <- as.numeric(sum(!positive))
+
+  # Rank predicted probabilities
+  ranks <- rank(predicted, ties.method = "average")
+
+  # Calculate ROC AUC
+  auc <- (sum(ranks[positive]) -
+    n_pos * (n_pos + 1) / 2) /
+    (n_pos * n_neg)
+
+  return(auc)
+}
+
+# Compare model performance
+model_comparison <- data.frame(
+  Model = c(
+    "Constant Probability Benchmark",
+    "Logistic Regression"
+  ),
+  ROC_AUC = c(
+    calculate_auc(
+      valid_data$donated,
+      valid_data$baseline_prob
+    ),
+    calculate_auc(
+      valid_data$donated,
+      valid_data$logistic_prob
+    )
+  ),
+  Brier_Score = c(
+    mean(
+      (valid_data$baseline_prob - valid_data$donated)^2
+    ),
+    mean(
+      (valid_data$logistic_prob - valid_data$donated)^2
+    )
+  )
+)
+
+# Display comparison
+knitr::kable(
+  model_comparison,
+  digits = 4,
+  caption = "FY2025 Validation: Benchmark vs. Logistic Regression"
+)
+```
+The ROC AUC of the logistic regression model was 0.9299. This is much better than the ROC AUC for the constant-probability baseline (0.5000). Its Brier Score reduced from 0.1692 to 0.0673, which implies that it had improved in estimating the probabilities of donations. The results indicate that past giving recency, frequency and average annual giving are good predictors of future donation activity. Additional assessment with an independent fiscal year will assist in determining if this performance generalizes to future donors.
+
+### 5.4 Random Forest Prediction Model
+Develop a Random Forest classification model to explore nonlinear relationships between historical donor characteristics and future donation likelihood. The model uses the same training and validation periods as logistic regression to ensure a consistent comparison.
+```{r}
+#| label: random-forest-model
+#| message: false
+#| warning: false
+
+library(ranger)
+
+# Set seed for reproducibility
+set.seed(123)
+
+# Create working datasets
+rf_train <- train_data
+rf_valid <- valid_data
+
+# Transform historical predictors
+for (df_name in c("rf_train", "rf_valid")) {
+
+  df <- get(df_name)
+
+  df$log_recency <- log1p(df$years_since_last_gift)
+  df$log_frequency <- log1p(df$years_with_gifts)
+  df$log_average_giving <- log1p(
+    df$average_giving_per_active_year
+  )
+
+  assign(df_name, df)
+}
+
+# Convert donation outcome to classification factor
+rf_train$donated_factor <- factor(
+  rf_train$donated,
+  levels = c(0, 1)
+)
+
+# Train Random Forest model
+random_forest_model <- ranger(
+  donated_factor ~
+    log_recency +
+    log_frequency +
+    log_average_giving,
+  data = rf_train,
+  probability = TRUE,
+  num.trees = 100,
+  mtry = 2,
+  min.node.size = 100,
+  num.threads = 2,
+  seed = 123
+)
+
+# Predict FY2025 donation probabilities
+rf_valid$rf_prob <- predict(
+  random_forest_model,
+  data = rf_valid
+)$predictions[, "1"]
+
+# Calculate Random Forest performance
+rf_results <- data.frame(
+  Model = "Random Forest",
+  ROC_AUC = calculate_auc(
+    rf_valid$donated,
+    rf_valid$rf_prob
+  ),
+  Brier_Score = mean(
+    (rf_valid$rf_prob - rf_valid$donated)^2
+  )
+)
+
+# Compare all three models
+model_comparison_updated <- rbind(
+  model_comparison,
+  rf_results
+)
+
+# Display results
+knitr::kable(
+  model_comparison_updated,
+  digits = 4,
+  caption = "FY2025 Validation: Comparison of Prediction Models"
+)
+```
+The best performing model in terms of predictive performance was the Random Forest model with ROC AUC of 0.9320 and Brier Score of 0.0573. It was better than the benchmark model and Logistic Regression. These results suggest that the inclusion of nonlinear terms of previous donor characteristics can improve the estimates of donation probabilities. Random Forest is thus the most promising candidate for future prediction of donation likelihood provided further validation and comparison with other modeling approaches.
+
+### 5.5 Random Forest Feature Importance
+We assess the predictive power of donors' past giving behaviors on their future giving behaviors. Permutation importance measures how much the prediction accuracy of a model decreases when one feature is randomly permuted. This helps you understand which donor features have the most predictive power, and guides further feature engineering.
+```{r}
+#| label: rf-feature-importance
+#| message: false
+#| warning: false
+
+# Set seed for reproducibility
+set.seed(123)
+
+# Sample 10,000 validation observations
+importance_data <- rf_valid[
+  sample(
+    seq_len(nrow(rf_valid)),
+    size = min(10000, nrow(rf_valid))
+  ),
+]
+
+# Calculate original Brier Score
+original_brier <- mean(
+  (importance_data$rf_prob - importance_data$donated)^2
+)
+
+# Identify predictor variables
+predictors <- c(
+  "log_recency",
+  "log_frequency",
+  "log_average_giving"
+)
+
+# Calculate permutation importance
+importance_values <- sapply(predictors, function(variable) {
+
+  # Create shuffled copy
+  shuffled_data <- importance_data
+
+  shuffled_data[[variable]] <- sample(
+    shuffled_data[[variable]]
+  )
+
+  # Generate predictions with shuffled feature
+  shuffled_probs <- predict(
+    random_forest_model,
+    data = shuffled_data
+  )$predictions[, "1"]
+
+  # Calculate increase in prediction error
+  shuffled_brier <- mean(
+    (shuffled_probs - shuffled_data$donated)^2
+  )
+
+  shuffled_brier - original_brier
+})
+
+# Create feature importance table
+importance_summary <- data.frame(
+  Feature = c(
+    "Giving Recency",
+    "Giving Frequency",
+    "Average Annual Giving"
+  ),
+  Increase_in_Brier = as.numeric(importance_values)
+)
+
+# Sort from most to least important
+importance_summary <- importance_summary[
+  order(-importance_summary$Increase_in_Brier),
+]
+
+# Display results
+knitr::kable(
+  importance_summary,
+  digits = 4,
+  caption = "Random Forest: Permutation Feature Importance"
+)
+```
+In the Random Forest permutation importance analysis, recency was the most important predictor of future donation activity, with a Brier Score increase of 0.1802 when permuted. The average annual giving (0.0163) and giving frequency (0.0026) were also predictive, but each was much smaller in effect. Our results show the value of recent donor engagement in predicting future giving, and suggest that recency-based features should remain a backbone of future modeling efforts.
+
+### 5.6 Evaluate Predictive Performance on FY2026
+To assess how well our models generalize to unseen data, we evaluate the previously trained Logistic Regression and Random Forest models using FY2026 donation outcomes. This independent test provides a more realistic measure of future predictive performance.
+```{r}
+#| label: final-model-evaluation
+#| message: false
+#| warning: false
+
+# Prepare FY2026 test dataset
+test_data <- model_2026
+
+# Create transformed features for Random Forest
+test_data$log_recency <- log1p(
+  test_data$years_since_last_gift
+)
+
+test_data$log_frequency <- log1p(
+  test_data$years_with_gifts
+)
+
+test_data$log_average_giving <- log1p(
+  test_data$average_giving_per_active_year
+)
+
+# Benchmark prediction
+test_data$baseline_prob <- baseline_probability
+
+# Logistic Regression predictions
+test_data$logistic_prob <- predict(
+  logistic_model,
+  newdata = test_data,
+  type = "response"
+)
+
+# Random Forest predictions
+test_data$rf_prob <- predict(
+  random_forest_model,
+  data = test_data
+)$predictions[, "1"]
+
+# Compare models using FY2026 outcomes
+test_comparison <- data.frame(
+  Model = c(
+    "Constant Probability Benchmark",
+    "Logistic Regression",
+    "Random Forest"
+  ),
+  ROC_AUC = c(
+    calculate_auc(test_data$donated_2026, test_data$baseline_prob),
+    calculate_auc(test_data$donated_2026, test_data$logistic_prob),
+    calculate_auc(test_data$donated_2026, test_data$rf_prob)
+  ),
+  Brier_Score = c(
+    mean((test_data$baseline_prob - test_data$donated_2026)^2),
+    mean((test_data$logistic_prob - test_data$donated_2026)^2),
+    mean((test_data$rf_prob - test_data$donated_2026)^2)
+  )
+)
+
+# Display independent test results
+knitr::kable(
+  test_comparison,
+  digits = 4,
+  caption = "FY2026 Independent Test: Model Performance"
+)
+```
+The independent FY2026 evaluation confirmed that Random Forest achieved the strongest predictive performance, with a ROC AUC of 0.9240 and Brier Score of 0.0591. Logistic Regression also performed well, achieving a ROC AUC of 0.9226. Both models substantially outperformed the benchmark, suggesting that historical giving characteristics provide valuable information for predicting future donation activity. These results support using Random Forest as the leading model for donor propensity scoring, while recognizing that donation likelihood does not necessarily indicate the effectiveness of contacting a donor.
+
+### 5.7 Evaluate Donor Prioritization Using Predicted Probabilities
+To evaluate the practical value of the Random Forest model, we rank donors by their predicted FY2026 donation probabilities and examine the highest-scoring 10%. This analysis measures how effectively the model identifies likely donors compared with the overall donor population.
+
+```{r}
+#| label: donor-prioritization
+#| message: false
+#| warning: false
+
+# Rank donors by predicted donation probability
+ranked_donors <- test_data[
+  order(-test_data$rf_prob),
+]
+
+# Select the top 10% of donors
+top_n <- ceiling(0.10 * nrow(ranked_donors))
+
+top_donors <- head(ranked_donors, top_n)
+
+# Calculate donation rates
+overall_rate <- mean(test_data$donated_2026)
+
+top_rate <- mean(top_donors$donated_2026)
+
+# Calculate lift over the overall population
+lift <- top_rate / overall_rate
+
+# Calculate share of actual donors captured
+capture_rate <- sum(top_donors$donated_2026) /
+  sum(test_data$donated_2026)
+
+# Summarize results
+prioritization_summary <- data.frame(
+  Metric = c(
+    "Total Donors",
+    "Donors in Top 10%",
+    "Overall Donation Rate",
+    "Top 10% Donation Rate",
+    "Lift Over Population",
+    "Share of Actual Donors Captured"
+  ),
+  Value = c(
+    nrow(test_data),
+    top_n,
+    paste0(round(overall_rate * 100, 2), "%"),
+    paste0(round(top_rate * 100, 2), "%"),
+    paste0(round(lift, 2), "x"),
+    paste0(round(capture_rate * 100, 2), "%")
+  )
+)
+
+# Display results
+knitr::kable(
+  prioritization_summary,
+  caption = "Random Forest: Top 10% Donor Prioritization"
+)
+```
+
+The Random Forest model demonstrated strong donor prioritization capabilities. The highest-ranked 10% of donors achieved an observed donation rate of 90.17%, compared with 21.64% across the overall population, representing a 4.17× lift. This group also accounted for 41.68% of actual FY2026 donors. These results demonstrate the model's ability to identify individuals with a high likelihood of contributing. However, donation probability alone does not establish whether contacting these donors would increase their likelihood of giving.
+
+## 6. Contact Effectiveness and Causal Modeling
+Investigate whether donor outreach influences future giving behavior. Unlike traditional prediction models, causal modeling attempts to estimate the incremental effect of contacting a donor.
+
+Before developing a causal model, examine available cultivation and campaign records to identify potential treatment variables and determine whether a valid comparison between contacted and non-contacted donors is possible.
+### 6.1 Examine Contact and Cultivation Data
+```{r}
+#| label: contact-data-exploration
+#| message: false
+#| warning: false
+
+# Examine cultivation variables
+names(cultivation)
+
+# Examine cultivation data structure
+str(cultivation)
+
+# Examine campaign membership variables
+names(campaign_members)
+
+# Examine campaign membership data structure
+str(campaign_members)
+```
+
+### 6.2 Examine Contacted and Holdout Groups
+Examine the distribution of contacted and holdout donors within PBS Utah's cultivation dataset. Identifying the structure of these groups is an important first step toward estimating whether donor outreach influences future giving behavior.
+
+Before conducting causal analysis, we must determine whether the holdout group represents a valid comparison group and whether treatment assignment was randomized.
+```{r}
+#| label: contact-holdout-analysis
+#| message: false
+#| warning: false
+
+# Examine cultivation selection
+table(cultivation$selected, useNA = "ifany")
+
+# Count contacted donors
+table(cultivation$contacted, useNA = "ifany")
+
+# Count holdout donors
+table(cultivation$holdout, useNA = "ifany")
+
+# Examine overlap between contacted and holdout groups
+table(
+  Contacted = cultivation$contacted,
+  Holdout = cultivation$holdout,
+  useNA = "ifany"
+)
+
+# Examine contact status by fiscal year
+table(
+  Fiscal_Year = cultivation$fiscal_year,
+  Contacted = cultivation$contacted,
+  useNA = "ifany"
+)
+
+# Check for repeated donor-year records
+sum(duplicated(
+  cultivation[, c("constituent_id", "fiscal_year")]
+))
+```
+
+### 6.3 Examine Cultivation Program Structure
+Investigate whether donors participate in the cultivation program across multiple fiscal years and examine program adoption patterns. This helps determine the structure of the treatment and control groups before estimating the effect of donor outreach.
+```{r}
+#| label: cultivation-structure
+#| message: false
+#| warning: false
+
+# Count unique donors in the cultivation program
+length(unique(cultivation$constituent_id))
+
+# Examine how many fiscal years each donor appears
+table(table(cultivation$constituent_id))
+
+# Examine program adoption by fiscal year
+table(
+  Fiscal_Year = cultivation$fiscal_year,
+  Program_Adopted = cultivation$program_adopted,
+  useNA = "ifany"
+)
+
+# Examine program adoption by contact status
+table(
+  Contacted = cultivation$contacted,
+  Program_Adopted = cultivation$program_adopted,
+  useNA = "ifany"
+)
+```
+
+### 6.4 Examine Contact Status Across Fiscal Years
+Because the cultivation dataset contains repeated observations for some donors, examine whether individual donors remain in the same treatment group or switch between contacted and holdout status across fiscal years. Understanding these patterns is important for selecting an appropriate causal modeling approach and avoiding incorrect assumptions about treatment assignment.
+```{r}
+#| label: contact-status-history
+#| message: false
+#| warning: false
+
+# Count distinct contact statuses for each donor
+donor_contact_patterns <- aggregate(
+  contacted ~ constituent_id,
+  data = cultivation,
+  FUN = function(x) length(unique(x))
+)
+
+# Rename variable
+names(donor_contact_patterns)[2] <- "contact_status_count"
+
+# Examine whether donors switch contact status
+table(donor_contact_patterns$contact_status_count)
+
+# Count donors who remain in one group
+sum(donor_contact_patterns$contact_status_count == 1)
+
+# Count donors who switch between groups
+sum(donor_contact_patterns$contact_status_count == 2)
+
+# Examine treatment distribution by fiscal year
+table(
+  Fiscal_Year = cultivation$fiscal_year,
+  Contacted = cultivation$contacted
+)
+```
+
+### 6.5 Examine Pre-Contact Giving Differences
+Before estimating the effect of donor outreach, compare historical giving behavior between contacted and holdout donors. This analysis examines whether the two groups exhibited similar donation activity in the preceding fiscal year and helps identify potential selection bias.
+```{r}
+#| label: pre-contact-comparison
+#| message: false
+#| warning: false
+
+# Prepare previous fiscal year giving records
+prior_year_giving <- giving_history[, c(
+  "constituent_id",
+  "fiscal_year",
+  "annual_giving"
+)]
+
+# Align previous-year giving with the following fiscal year
+prior_year_giving$fiscal_year <-
+  prior_year_giving$fiscal_year + 1
+
+names(prior_year_giving)[3] <- "previous_year_giving"
+
+# Merge historical giving with cultivation records
+contact_balance <- merge(
+  cultivation[, c(
+    "constituent_id",
+    "fiscal_year",
+    "contacted"
+  )],
+  prior_year_giving,
+  by = c("constituent_id", "fiscal_year"),
+  all.x = TRUE
+)
+
+# Treat no recorded previous-year giving as zero
+contact_balance$previous_year_giving[
+  is.na(contact_balance$previous_year_giving)
+] <- 0
+
+# Identify previous-year donors
+contact_balance$gave_previous_year <-
+  contact_balance$previous_year_giving > 0
+
+# Compare historical giving by year and contact status
+balance_summary <- do.call(
+  rbind,
+  lapply(
+    split(
+      contact_balance,
+      list(
+        contact_balance$fiscal_year,
+        contact_balance$contacted
+      ),
+      drop = TRUE
+    ),
+    function(df) {
+      data.frame(
+        Fiscal_Year = df$fiscal_year[1],
+        Group = ifelse(
+          df$contacted[1],
+          "Contacted",
+          "Holdout"
+        ),
+        Donors = nrow(df),
+        Prior_Donation_Rate = round(
+          100 * mean(df$gave_previous_year), 2
+        ),
+        Average_Prior_Giving = round(
+          mean(df$previous_year_giving), 2
+        ),
+        Median_Prior_Giving = median(
+          df$previous_year_giving
+        )
+      )
+    }
+  )
+)
+
+# Organize results
+balance_summary <- balance_summary[
+  order(balance_summary$Fiscal_Year,
+        balance_summary$Group),
+]
+
+# Display comparison
+knitr::kable(
+  balance_summary,
+  digits = 2,
+  caption = "Historical Giving: Contacted vs. Holdout Donors"
+)
+```
+
+The pre-contact analysis revealed similar historical donation rates between contacted and holdout donors across FY2022–FY2025. Both groups consistently demonstrated prior-year donation rates exceeding 90%, suggesting comparable levels of historical giving participation. These findings provide an encouraging foundation for evaluating outreach effectiveness, although additional analysis is needed to determine whether observed differences in future giving can be attributed to donor contact.
+
+### 6.6 Compare Giving Outcomes by Contact Status
+Compare annual donation outcomes between contacted and holdout donors across FY2022–FY2025. This analysis examines differences in donation participation, average annual giving, and the number of donors reaching the $1,200–$24,000 giving level.
+
+These comparisons are descriptive rather than causal because treatment assignment and the timing of contact relative to donations have not yet been verified.
+```{r}
+#| label: contact-outcomes
+#| message: false
+#| warning: false
+
+# Combine cultivation records with same-year donation data
+contact_outcomes <- merge(
+  cultivation[, c(
+    "constituent_id",
+    "fiscal_year",
+    "contacted"
+  )],
+  donor_annual[, c(
+    "constituent_id",
+    "fiscal_year",
+    "annual_giving"
+  )],
+  by = c("constituent_id", "fiscal_year"),
+  all.x = TRUE
+)
+
+# Verify cultivation observations were preserved
+stopifnot(nrow(contact_outcomes) == nrow(cultivation))
+
+# Replace missing payment records with zero
+contact_outcomes$annual_giving[
+  is.na(contact_outcomes$annual_giving)
+] <- 0
+
+# Define donation outcomes
+contact_outcomes$donated <-
+  contact_outcomes$annual_giving > 0
+
+contact_outcomes$major_donor <-
+  contact_outcomes$annual_giving >= 1200 &
+  contact_outcomes$annual_giving <= 24000
+
+# Compare outcomes by fiscal year and contact group
+contact_results <- do.call(
+  rbind,
+  lapply(
+    split(
+      contact_outcomes,
+      list(
+        contact_outcomes$fiscal_year,
+        contact_outcomes$contacted
+      ),
+      drop = TRUE
+    ),
+    function(df) {
+      data.frame(
+        Fiscal_Year = df$fiscal_year[1],
+        Group = ifelse(
+          df$contacted[1],
+          "Contacted",
+          "Holdout"
+        ),
+        Donors = nrow(df),
+        Donation_Rate = round(
+          100 * mean(df$donated), 2
+        ),
+        Average_Giving = round(
+          mean(df$annual_giving), 2
+        ),
+        Major_Donors = sum(df$major_donor)
+      )
+    }
+  )
+)
+
+# Organize results
+contact_results <- contact_results[
+  order(
+    contact_results$Fiscal_Year,
+    contact_results$Group
+  ),
+]
+
+rownames(contact_results) <- NULL
+
+# Display results
+knitr::kable(
+  contact_results,
+  digits = 2,
+  caption = "Annual Giving Outcomes: Contacted vs. Holdout"
+)
+```
+
+The contacted-versus-holdout comparison revealed relatively small differences in donation participation across FY2022–FY2025. Contacted donors demonstrated higher donation rates in three of the four years, although both groups consistently maintained participation rates above 94%. These findings suggest that the cultivation population consists primarily of highly engaged donors, leaving limited opportunity to increase donation participation. Further investigation is necessary to determine whether outreach influences donation amounts or produces meaningful incremental fundraising revenue.
+
+### 6.7 Examine Differences in Giving Outcomes
+Calculate annual differences in donation participation and average giving between contacted and holdout donors. This analysis helps assess whether donor outreach is associated with increased giving behavior or larger contributions.
+
+These estimates are descriptive and should not be interpreted as causal treatment effects without additional information about contact timing and treatment assignment.
+```{r}
+#| label: contact-differences
+#| message: false
+#| warning: false
+
+# Separate contacted and holdout results
+contacted_results <- subset(
+  contact_results,
+  Group == "Contacted"
+)
+
+holdout_results <- subset(
+  contact_results,
+  Group == "Holdout"
+)
+
+# Combine results by fiscal year
+giving_differences <- merge(
+  contacted_results,
+  holdout_results,
+  by = "Fiscal_Year",
+  suffixes = c("_Contacted", "_Holdout")
+)
+
+# Difference in donation rates (percentage points)
+giving_differences$Donation_Rate_Difference <-
+  round(
+    giving_differences$Donation_Rate_Contacted -
+    giving_differences$Donation_Rate_Holdout,
+    2
+  )
+
+# Difference in average annual giving (dollars per donor)
+giving_differences$Average_Giving_Difference <-
+  round(
+    giving_differences$Average_Giving_Contacted -
+    giving_differences$Average_Giving_Holdout,
+    2
+  )
+
+# Create summary table
+difference_summary <- giving_differences[, c(
+  "Fiscal_Year",
+  "Donation_Rate_Difference",
+  "Average_Giving_Difference"
+)]
+
+# Display results
+knitr::kable(
+  difference_summary,
+  digits = 2,
+  col.names = c(
+    "Fiscal Year",
+    "Donation Rate Difference (pp)",
+    "Average Giving Difference ($)"
+  ),
+  caption = "Observed Differences: Contacted vs. Holdout"
+)
+```
+
+The contacted-versus-holdout analysis revealed modest differences in donation participation and average annual giving across FY2022–FY2025. Contacted donors contributed slightly more on average in three of the four years, with differences ranging from −\$6.51 to +\$12.54 per donor. Although these findings suggest a potential relationship between outreach and giving behavior, the observed differences are relatively small and do not establish a causal effect. Additional investigation into treatment assignment and program implementation is necessary before estimating incremental fundraising impact.
+
+### 6.8 Examine Contact Assignment and Program Adoption
+Before estimating the causal effect of donor outreach, we examine how contact status relates to program adoption and portfolio assignments. Understanding these relationships is necessary to identify potential selection bias and determine whether the holdout group provides a valid comparison.
+```{r}
+#| label: treatment-assignment
+#| message: false
+#| warning: false
+
+# Examine contact status and program adoption by fiscal year
+assignment_summary <- as.data.frame(
+  table(
+    Fiscal_Year = cultivation$fiscal_year,
+    Contacted = cultivation$contacted,
+    Program_Adopted = cultivation$program_adopted
+  )
+)
+
+# Remove combinations with no observations
+assignment_summary <- subset(
+  assignment_summary,
+  Freq > 0
+)
+
+# Rename count column
+names(assignment_summary)[4] <- "Observations"
+
+# Display assignment summary
+knitr::kable(
+  assignment_summary,
+  caption = "Contact Assignment and Program Adoption by Year"
+)
+
+# Examine portfolio-level information
+knitr::kable(
+  officer_portfolios,
+  caption = "Cultivation Portfolio Characteristics and Rollout"
+)
+```
+
+The cultivation data reveals a staggered program rollout across eight officer portfolios, with adoption beginning in FY2023 and expanding through FY2026. This structure presents an opportunity to investigate changes in donor giving behavior before and after program implementation, using portfolios that had not yet adopted the program as potential comparison groups. However, differences between program adoption and individual contact status must be carefully considered before estimating causal effects.
+
+### 6.9 Examine Contact Assignment Across Portfolios
+Examine the distribution of contacted and holdout donors within each officer portfolio and fiscal year. This analysis helps determine whether comparisons can be made within portfolios and whether contact assignment is consistent across the cultivation program.
+```{r}
+#| label: portfolio-contact-assignment
+#| message: false
+#| warning: false
+
+# Count contacted and holdout donors by portfolio and year
+portfolio_assignment <- aggregate(
+  cbind(
+    Contacted = as.integer(cultivation$contacted),
+    Holdout = as.integer(cultivation$holdout)
+  ),
+  by = list(
+    Fiscal_Year = cultivation$fiscal_year,
+    Portfolio = cultivation$portfolio_id
+  ),
+  FUN = sum
+)
+
+# Calculate total donors per portfolio-year
+portfolio_assignment$Total_Donors <-
+  portfolio_assignment$Contacted +
+  portfolio_assignment$Holdout
+
+# Organize results
+portfolio_assignment <- portfolio_assignment[
+  order(
+    portfolio_assignment$Fiscal_Year,
+    portfolio_assignment$Portfolio
+  ),
+]
+
+rownames(portfolio_assignment) <- NULL
+
+# Display results
+knitr::kable(
+  portfolio_assignment,
+  caption = "Contacted and Holdout Donors by Portfolio and Fiscal Year"
+)
+```
+
+The cultivation dataset demonstrates a consistent treatment structure across all eight portfolios, with 94 contacted donors and 31 holdout donors per portfolio each fiscal year. This distribution provides an opportunity to compare giving outcomes within portfolios while accounting for differences in program adoption timing. However, confirmation of the assignment process is necessary before interpreting these differences as causal effects.
+
+### 6.10 Examine Giving Outcomes by Program Adoption Status
+Compare donation outcomes between contacted and holdout donors, distinguishing portfolios that have adopted the cultivation program from those that have not. This analysis helps assess whether giving patterns differ following program implementation and provides a foundation for evaluating potential treatment effects.
+```{r}
+#| label: program-adoption-outcomes
+#| message: false
+#| warning: false
+
+# Add program adoption and portfolio information
+program_outcomes <- merge(
+  contact_outcomes,
+  cultivation[, c(
+    "constituent_id",
+    "fiscal_year",
+    "portfolio_id",
+    "program_adopted"
+  )],
+  by = c("constituent_id", "fiscal_year"),
+  all.x = TRUE
+)
+
+# Verify all observations are preserved
+stopifnot(
+  nrow(program_outcomes) == nrow(cultivation),
+  !anyNA(program_outcomes$program_adopted)
+)
+
+# Compare donation outcomes across groups
+adoption_results <- do.call(
+  rbind,
+  lapply(
+    split(
+      program_outcomes,
+      list(
+        program_outcomes$fiscal_year,
+        program_outcomes$program_adopted,
+        program_outcomes$contacted
+      ),
+      drop = TRUE
+    ),
+    function(df) {
+      data.frame(
+        Fiscal_Year = df$fiscal_year[1],
+        Program_Adopted = ifelse(
+          df$program_adopted[1], "Yes", "No"
+        ),
+        Group = ifelse(
+          df$contacted[1], "Contacted", "Holdout"
+        ),
+        Donors = nrow(df),
+        Donation_Rate = round(
+          100 * mean(df$donated), 2
+        ),
+        Average_Giving = round(
+          mean(df$annual_giving), 2
+        )
+      )
+    }
+  )
+)
+
+# Organize results
+adoption_results <- adoption_results[
+  order(
+    adoption_results$Fiscal_Year,
+    adoption_results$Program_Adopted,
+    adoption_results$Group
+  ),
+]
+
+rownames(adoption_results) <- NULL
+
+# Display results
+knitr::kable(
+  adoption_results,
+  digits = 2,
+  caption = "Donation Outcomes by Program Adoption and Contact Status"
+)
+```
+
+### 6.11 Examine Donor Continuity Across Portfolios
+Because the cultivation program was introduced gradually across portfolios, examine whether donors remain in the same portfolio over time. Understanding donor continuity is important for evaluating changes in giving behavior and determining whether a panel-based causal modeling approach is appropriate.
+```{r}
+#| label: donor-continuity
+#| message: false
+#| warning: false
+
+# Count distinct portfolios associated with each donor
+donor_portfolios <- aggregate(
+  portfolio_id ~ constituent_id,
+  data = cultivation,
+  FUN = function(x) length(unique(x))
+)
+
+names(donor_portfolios)[2] <- "portfolios_observed"
+
+# Examine portfolio consistency
+portfolio_stability <- data.frame(
+  Metric = c(
+    "Unique Donors",
+    "Donors in One Portfolio",
+    "Donors in Multiple Portfolios"
+  ),
+  Count = c(
+    nrow(donor_portfolios),
+    sum(donor_portfolios$portfolios_observed == 1),
+    sum(donor_portfolios$portfolios_observed > 1)
+  )
+)
+
+knitr::kable(
+  portfolio_stability,
+  caption = "Donor Portfolio Membership Stability"
+)
+
+# Examine donor continuity between fiscal years
+year_overlap <- do.call(
+  rbind,
+  lapply(2023:2025, function(y) {
+
+    current <- subset(
+      cultivation,
+      fiscal_year == y
+    )
+
+    previous <- subset(
+      cultivation,
+      fiscal_year == y - 1
+    )
+
+    # Identify returning donors in the same portfolio
+    current_id <- paste(
+      current$constituent_id,
+      current$portfolio_id
+    )
+
+    previous_id <- paste(
+      previous$constituent_id,
+      previous$portfolio_id
+    )
+
+    returning <- sum(current_id %in% previous_id)
+
+    data.frame(
+      Fiscal_Year = y,
+      Total_Donors = nrow(current),
+      Returning_Donors = returning,
+      Returning_Percentage = round(
+        100 * returning / nrow(current), 2
+      )
+    )
+  })
+)
+
+# Display donor continuity results
+knitr::kable(
+  year_overlap,
+  caption = "Year-to-Year Donor Continuity Within Portfolios"
+)
+```
+
+The donor continuity analysis found that all 2,398 unique donors remained associated with a single officer portfolio, indicating consistent portfolio assignments. However, year-to-year donor retention ranged from 42.9% to 47.5%, suggesting substantial changes in the composition of each portfolio's observed donor population. These findings highlight the importance of accounting for donor turnover when evaluating program effectiveness, as changes in donation behavior may reflect differences in donor composition rather than the impact of cultivation activities.
+
+### 6.12 Examine Pre-Adoption Giving Trends
+Examine historical giving patterns across portfolio rollout groups before implementation of the cultivation program. Using a consistent group of donors observed in FY2022, we compare their FY2021 and FY2022 donation behavior to investigate whether portfolios followed similar trends prior to adoption.
+
+This preliminary assessment helps evaluate the suitability of a difference-in-differences approach, although two pre-adoption years alone cannot establish the parallel trends assumption.
+```{r}
+#| label: pre-adoption-trends
+#| message: false
+#| warning: false
+
+# Identify donors in the FY2022 cultivation population
+baseline_donors <- subset(
+  cultivation,
+  fiscal_year == 2022,
+  select = c("constituent_id", "portfolio_id")
+)
+
+# Add each portfolio's program rollout year
+baseline_donors <- merge(
+  baseline_donors,
+  officer_portfolios[, c("portfolio_id", "rollout_fy")],
+  by = "portfolio_id",
+  all.x = TRUE
+)
+
+# Define rollout cohorts
+baseline_donors$rollout_cohort <- ifelse(
+  is.na(baseline_donors$rollout_fy),
+  "Never",
+  paste0("FY", baseline_donors$rollout_fy)
+)
+
+# Match the same donors to FY2021 and FY2022 giving
+for (yr in c(2021, 2022)) {
+
+  payments <- subset(
+    donor_annual,
+    fiscal_year == yr,
+    select = c("constituent_id", "annual_giving")
+  )
+
+  amounts <- payments$annual_giving[
+    match(
+      baseline_donors$constituent_id,
+      payments$constituent_id
+    )
+  ]
+
+  # No recorded Unite payment is counted as zero
+  amounts[is.na(amounts)] <- 0
+
+  baseline_donors[[paste0("giving_", yr)]] <- amounts
+}
+
+# Summarize giving trends by rollout cohort
+cohort_trends <- do.call(
+  rbind,
+  lapply(
+    split(baseline_donors, baseline_donors$rollout_cohort),
+    function(df) {
+
+      rate_2021 <- 100 * mean(df$giving_2021 > 0)
+      rate_2022 <- 100 * mean(df$giving_2022 > 0)
+
+      data.frame(
+        Rollout_Cohort = df$rollout_cohort[1],
+        Donors = nrow(df),
+        Rate_2021 = round(rate_2021, 2),
+        Rate_2022 = round(rate_2022, 2),
+        Change_pp = round(rate_2022 - rate_2021, 2),
+        Avg_Giving_2021 = round(mean(df$giving_2021), 2),
+        Avg_Giving_2022 = round(mean(df$giving_2022), 2)
+      )
+    }
+  )
+)
+
+rownames(cohort_trends) <- NULL
+
+# Display results
+knitr::kable(
+  cohort_trends,
+  digits = 2,
+  caption = "Pre-Adoption Giving Trends by Portfolio Rollout Cohort"
+)
+```
+
+The pre-adoption analysis revealed consistently high donation rates across all five rollout cohorts, with participation exceeding 92% in both FY2021 and FY2022. However, changes in donation rates varied between cohorts, ranging from 0.4 to 4.0 percentage points. These differences suggest that historical giving trends were not perfectly aligned, raising considerations for subsequent difference-in-differences analysis. Further evaluation is necessary before attributing changes in donation behavior to cultivation program adoption.
+
+### 6.13 Exploratory Difference-in-Differences Analysis
+We conduct an initial difference-in-differences comparison to examine whether donation behavior changed differently in portfolios adopting the cultivation program in FY2023 compared with portfolios that had not yet adopted.
+
+Using a fixed FY2022 donor population, we compare changes in donation participation and average annual giving between FY2022 and FY2023. This analysis provides a preliminary assessment of program adoption and is not interpreted as causal without verifying the required assumptions.
+```{r}
+#| label: exploratory-did
+#| message: false
+#| warning: false
+
+# Select a fixed cohort of FY2022 cultivation donors
+did_cohort <- subset(
+  cultivation,
+  fiscal_year == 2022,
+  select = c("constituent_id", "portfolio_id")
+)
+
+# Attach portfolio rollout years
+did_cohort <- merge(
+  did_cohort,
+  officer_portfolios[, c("portfolio_id", "rollout_fy")],
+  by = "portfolio_id",
+  all.x = TRUE
+)
+
+# Identify FY2023 adopters and comparison portfolios
+did_cohort$rollout_group <- ifelse(
+  !is.na(did_cohort$rollout_fy) &
+    did_cohort$rollout_fy == 2023,
+  "FY2023 Adopters",
+  "Later/Never Adopters"
+)
+
+# Match the same donors to FY2022 and FY2023 giving
+for (yr in 2022:2023) {
+
+  payments <- subset(
+    donor_annual,
+    fiscal_year == yr,
+    select = c("constituent_id", "annual_giving")
+  )
+
+  amounts <- payments$annual_giving[
+    match(
+      did_cohort$constituent_id,
+      payments$constituent_id
+    )
+  ]
+
+  # Count no recorded Unite payment as zero
+  amounts[is.na(amounts)] <- 0
+
+  did_cohort[[paste0("giving_", yr)]] <- amounts
+}
+
+# Compare donation rates and average giving
+did_summary <- do.call(
+  rbind,
+  lapply(
+    split(did_cohort, did_cohort$rollout_group),
+    function(df) {
+
+      data.frame(
+        Group = df$rollout_group[1],
+        Donors = nrow(df),
+        Rate_2022 = 100 * mean(df$giving_2022 > 0),
+        Rate_2023 = 100 * mean(df$giving_2023 > 0),
+        Change_pp = 100 * (
+          mean(df$giving_2023 > 0) -
+          mean(df$giving_2022 > 0)
+        ),
+        Avg_Giving_2022 = mean(df$giving_2022),
+        Avg_Giving_2023 = mean(df$giving_2023),
+        Change_Dollars = mean(
+          df$giving_2023 - df$giving_2022
+        )
+      )
+    }
+  )
+)
+
+rownames(did_summary) <- NULL
+
+# Display group trends
+knitr::kable(
+  did_summary,
+  digits = 2,
+  caption = "FY2022-FY2023 Giving Changes by Rollout Group"
+)
+
+# Calculate observed difference-in-differences contrasts
+adopters <- subset(
+  did_summary,
+  Group == "FY2023 Adopters"
+)
+
+comparison <- subset(
+  did_summary,
+  Group == "Later/Never Adopters"
+)
+
+did_results <- data.frame(
+  Outcome = c(
+    "Donation Rate (percentage points)",
+    "Average Annual Giving ($)"
+  ),
+  DiD_Contrast = c(
+    adopters$Change_pp - comparison$Change_pp,
+    adopters$Change_Dollars - comparison$Change_Dollars
+  )
+)
+
+# Display difference-in-differences results
+knitr::kable(
+  did_results,
+  digits = 2,
+  caption = "Exploratory Difference-in-Differences Contrasts"
+)
+```
+
+The exploratory difference-in-differences analysis revealed mixed results following the FY2023 cultivation program rollout. Adopting portfolios experienced a 3.73-percentage-point greater decline in donation participation relative to later- and never-adopting portfolios. However, average annual giving declined $4.02 less per donor in the adopting group. These findings suggest that program adoption may be associated with different changes in donation participation and contribution amounts, although further validation of pre-treatment trends and treatment assignment is necessary before drawing causal conclusions.
+
+### 6.14 Evaluate Pre-Adoption Trends Using Placebo Difference-in-Differences
+To assess the credibility of our difference-in-differences approach, we compare changes in donation behavior between FY2021 and FY2022, before any portfolio adopted the cultivation program.
+
+This placebo analysis examines whether future adopting and comparison portfolios exhibited similar historical trends. Substantial differences before implementation would raise concerns about interpreting subsequent changes as causal program effects.
+```{r}
+#| label: placebo-did
+#| message: false
+#| warning: false
+
+# Extract FY2021 giving records
+giving_2021 <- subset(
+  donor_annual,
+  fiscal_year == 2021,
+  select = c("constituent_id", "annual_giving")
+)
+
+# Match FY2021 giving to the fixed donor cohort
+did_cohort$giving_2021 <- giving_2021$annual_giving[
+  match(
+    did_cohort$constituent_id,
+    giving_2021$constituent_id
+  )
+]
+
+# Replace missing recorded giving with zero
+did_cohort$giving_2021[
+  is.na(did_cohort$giving_2021)
+] <- 0
+
+# Calculate pre-adoption changes by rollout group
+pretrend_summary <- do.call(
+  rbind,
+  lapply(
+    split(did_cohort, did_cohort$rollout_group),
+    function(df) {
+
+      data.frame(
+        Group = df$rollout_group[1],
+        Donors = nrow(df),
+        Rate_2021 = round(
+          100 * mean(df$giving_2021 > 0), 2
+        ),
+        Rate_2022 = round(
+          100 * mean(df$giving_2022 > 0), 2
+        ),
+        Change_pp = round(
+          100 * (
+            mean(df$giving_2022 > 0) -
+            mean(df$giving_2021 > 0)
+          ), 2
+        ),
+        Change_Dollars = round(
+          mean(df$giving_2022 - df$giving_2021), 2
+        )
+      )
+    }
+  )
+)
+
+rownames(pretrend_summary) <- NULL
+
+# Display pre-adoption trends
+knitr::kable(
+  pretrend_summary,
+  digits = 2,
+  caption = "Pre-Adoption Giving Trends: FY2021-FY2022"
+)
+
+# Identify future adopters and comparison group
+pre_adopters <- subset(
+  pretrend_summary,
+  Group == "FY2023 Adopters"
+)
+
+pre_comparison <- subset(
+  pretrend_summary,
+  Group == "Later/Never Adopters"
+)
+
+# Calculate placebo DiD contrasts
+placebo_results <- data.frame(
+  Outcome = c(
+    "Donation Rate (percentage points)",
+    "Average Annual Giving ($)"
+  ),
+  Placebo_DiD = c(
+    pre_adopters$Change_pp -
+      pre_comparison$Change_pp,
+    pre_adopters$Change_Dollars -
+      pre_comparison$Change_Dollars
+  )
+)
+
+# Display placebo results
+knitr::kable(
+  placebo_results,
+  digits = 2,
+  caption = "Placebo Difference-in-Differences: Before Program Adoption"
+)
+```
+
+The placebo difference-in-differences analysis identified differences in giving trends before program adoption. Future adopting portfolios experienced a 1.60-percentage-point smaller improvement in donation participation and an $18.83 greater decline in average annual giving relative to comparison portfolios. These findings raise concerns about the parallel trends assumption and suggest that subsequent changes in giving may reflect preexisting differences between portfolio groups. Consequently, the exploratory program impact estimates should not be interpreted as causal without additional validation.
+
+### 6.15 Examine Historical Contact Assignment
+Investigate whether donors switch between contacted and holdout groups across consecutive fiscal years. Previous outreach may influence subsequent donation behavior, potentially complicating comparisons between currently contacted and non-contacted donors.
+
+This analysis helps assess whether the holdout population can serve as an appropriate comparison group for future causal modeling.
+```{r}
+#| label: historical-contact-assignment
+#| message: false
+#| warning: false
+
+# Extract historical contact status
+previous_contacts <- cultivation[, c(
+  "constituent_id",
+  "fiscal_year",
+  "contacted"
+)]
+
+# Align previous-year contact status with current year
+previous_contacts$fiscal_year <-
+  previous_contacts$fiscal_year + 1
+
+names(previous_contacts)[3] <- "previously_contacted"
+
+# Match donors appearing in consecutive fiscal years
+contact_transitions <- merge(
+  cultivation[, c(
+    "constituent_id",
+    "fiscal_year",
+    "portfolio_id",
+    "contacted"
+  )],
+  previous_contacts,
+  by = c("constituent_id", "fiscal_year")
+)
+
+# Identify changes in contact status
+contact_transitions$switched_status <-
+  contact_transitions$contacted !=
+  contact_transitions$previously_contacted
+
+# Summarize yearly contact transitions
+transition_results <- do.call(
+  rbind,
+  lapply(
+    split(
+      contact_transitions,
+      contact_transitions$fiscal_year
+    ),
+    function(df) {
+
+      current_holdouts <- !df$contacted
+
+      data.frame(
+        Fiscal_Year = df$fiscal_year[1],
+        Returning_Donors = nrow(df),
+        Switched_Status = sum(df$switched_status),
+        Switch_Rate = round(
+          100 * mean(df$switched_status), 2
+        ),
+        Returning_Holdouts = sum(current_holdouts),
+        Holdouts_Previously_Contacted = sum(
+          current_holdouts & df$previously_contacted
+        )
+      )
+    }
+  )
+)
+
+rownames(transition_results) <- NULL
+
+# Display results
+knitr::kable(
+  transition_results,
+  digits = 2,
+  caption = "Historical Contact Assignment and Donor Transitions"
+)
+```
+
+The historical contact analysis revealed substantial movement between contacted and holdout groups, with approximately 39% of returning donors changing contact status annually. Additionally, most returning holdout donors had been contacted during the preceding fiscal year. These findings suggest that prior outreach exposure may influence current donation behavior, complicating comparisons between contacted and holdout groups. Accounting for historical contact activity is therefore important when evaluating the potential effectiveness of future donor cultivation efforts.
+
+### 6.16 Examine Donation Outcomes by Contact History
+Examine donation outcomes among returning donors based on their current and previous-year contact status. This analysis investigates whether giving patterns differ according to historical outreach exposure and helps identify potential carryover effects that should be considered in subsequent causal modeling.
+```{r}
+#| label: contact-history-outcomes
+#| message: false
+#| warning: false
+
+# Combine contact history with donation outcomes
+contact_history_outcomes <- merge(
+  contact_outcomes,
+  previous_contacts,
+  by = c("constituent_id", "fiscal_year"),
+  all = FALSE
+)
+
+# Classify historical contact patterns
+contact_history_outcomes$Contact_Pattern <- with(
+  contact_history_outcomes,
+  ifelse(
+    previously_contacted & contacted,
+    "Contacted Both Years",
+    ifelse(
+      previously_contacted & !contacted,
+      "Previously Contacted, Now Holdout",
+      ifelse(
+        !previously_contacted & contacted,
+        "Previously Holdout, Now Contacted",
+        "Holdout Both Years"
+      )
+    )
+  )
+)
+
+# Summarize donation outcomes by contact pattern
+contact_pattern_summary <- do.call(
+  rbind,
+  lapply(
+    split(
+      contact_history_outcomes,
+      contact_history_outcomes$Contact_Pattern
+    ),
+    function(df) {
+      data.frame(
+        Contact_Pattern = df$Contact_Pattern[1],
+        Donors_Years = nrow(df),
+        Donation_Rate = round(
+          100 * mean(df$donated), 2
+        ),
+        Average_Giving = round(
+          mean(df$annual_giving), 2
+        )
+      )
+    }
+  )
+)
+
+rownames(contact_pattern_summary) <- NULL
+
+# Display results
+knitr::kable(
+  contact_pattern_summary,
+  digits = 2,
+  caption = "Donation Outcomes by Current and Previous Contact Status"
+)
+```
+
+The contact history analysis identified differences in donation behavior across four outreach patterns. Donors contacted in consecutive years demonstrated the highest donation participation rate (97.05%), while donors remaining in the holdout group contributed the highest average annual amount ($220.23). These findings suggest that historical outreach patterns are associated with donation behavior, although differences in donor characteristics and previous giving activity may contribute to the observed results. Further analysis is needed before estimating the incremental effect of donor contact.
+
+### 6.17 Compare Historical and Current Giving by Contact Pattern
+Compare prior-year and current-year donation behavior across the four identified contact patterns. This analysis helps determine whether differences in current giving may reflect preexisting donor characteristics rather than outreach effectiveness.
+```{r}
+#| label: contact-history-comparison
+#| message: false
+#| warning: false
+
+# Combine contact history with previous-year giving
+contact_history_comparison <- merge(
+  contact_history_outcomes,
+  contact_balance[, c(
+    "constituent_id",
+    "fiscal_year",
+    "previous_year_giving"
+  )],
+  by = c("constituent_id", "fiscal_year"),
+  all.x = TRUE
+)
+
+# Verify all observations were preserved
+stopifnot(
+  nrow(contact_history_comparison) ==
+    nrow(contact_history_outcomes),
+  !anyNA(contact_history_comparison$previous_year_giving)
+)
+
+# Summarize historical and current giving
+history_comparison_summary <- do.call(
+  rbind,
+  lapply(
+    split(
+      contact_history_comparison,
+      contact_history_comparison$Contact_Pattern
+    ),
+    function(df) {
+      data.frame(
+        Contact_Pattern = df$Contact_Pattern[1],
+        Donor_Years = nrow(df),
+        Prior_Donation_Rate = round(
+          100 * mean(df$previous_year_giving > 0), 2
+        ),
+        Current_Donation_Rate = round(
+          100 * mean(df$annual_giving > 0), 2
+        ),
+        Prior_Average_Giving = round(
+          mean(df$previous_year_giving), 2
+        ),
+        Current_Average_Giving = round(
+          mean(df$annual_giving), 2
+        )
+      )
+    }
+  )
+)
+
+rownames(history_comparison_summary) <- NULL
+
+# Display comparison
+knitr::kable(
+  history_comparison_summary,
+  digits = 2,
+  caption = "Historical vs. Current Giving by Contact Pattern"
+)
+```
+
+The historical giving comparison revealed differences in donation behavior across contact patterns. Donors transitioning from holdout to contacted status increased their average annual giving by $16.41, while donors transitioning from contacted to holdout status experienced a $23.62 decline. Donors consistently contacted or consistently held out demonstrated smaller increases in giving. These patterns suggest that changes in outreach status may be associated with subsequent giving behavior, although additional modeling is necessary to account for donor characteristics, prior contact exposure, and potential selection bias.
+
+### 6.18 Prepare Donor-Level Contact Modeling Data
+Construct a donor-year modeling dataset that combines historical giving behavior, previous contact exposure, portfolio assignment, and current donation outcomes. Historical information is used to develop predictive features while current-year donation outcomes are retained separately for evaluation.
+
+This dataset provides a foundation for subsequent contact-effectiveness modeling. Estimates of incremental outreach effectiveness will require additional validation of treatment assignment and timing.
+```{r}
+#| label: prepare-contact-model-data
+#| message: false
+#| warning: false
+
+# Create matching keys for donor-year observations
+current_key <- paste(
+  contact_outcomes$constituent_id,
+  contact_outcomes$fiscal_year,
+  sep = "_"
+)
+
+cultivation_key <- paste(
+  cultivation$constituent_id,
+  cultivation$fiscal_year,
+  sep = "_"
+)
+
+balance_key <- paste(
+  contact_balance$constituent_id,
+  contact_balance$fiscal_year,
+  sep = "_"
+)
+
+# Match portfolio and historical giving information
+cultivation_match <- match(current_key, cultivation_key)
+balance_match <- match(current_key, balance_key)
+
+# Verify all donor-year records match
+stopifnot(
+  !anyNA(cultivation_match),
+  !anyNA(balance_match),
+  !anyDuplicated(current_key)
+)
+
+# Match previous fiscal year contact status
+previous_key <- paste(
+  cultivation$constituent_id,
+  cultivation$fiscal_year + 1,
+  sep = "_"
+)
+
+previous_match <- match(current_key, previous_key)
+
+previous_contact <- rep(
+  "Not observed",
+  length(current_key)
+)
+
+has_previous <- !is.na(previous_match)
+
+previous_contact[has_previous] <- ifelse(
+  cultivation$contacted[previous_match[has_previous]],
+  "Yes",
+  "No"
+)
+
+# Construct modeling dataset
+contact_model_data <- data.frame(
+  constituent_id = contact_outcomes$constituent_id,
+  fiscal_year = contact_outcomes$fiscal_year,
+
+  portfolio_id =
+    cultivation$portfolio_id[cultivation_match],
+
+  program_adopted =
+    cultivation$program_adopted[cultivation_match],
+
+  previous_year_giving =
+    contact_balance$previous_year_giving[balance_match],
+
+  gave_previous_year =
+    contact_balance$previous_year_giving[balance_match] > 0,
+
+  previously_contacted = factor(previous_contact),
+
+  contacted = as.integer(contact_outcomes$contacted),
+
+  donated = as.integer(contact_outcomes$donated),
+
+  annual_giving = contact_outcomes$annual_giving
+)
+
+# Verify final dataset
+stopifnot(
+  nrow(contact_model_data) == nrow(cultivation),
+  !anyNA(contact_model_data$previous_year_giving)
+)
+
+# Summarize modeling observations by fiscal year
+model_data_summary <- do.call(
+  rbind,
+  lapply(
+    split(
+      contact_model_data,
+      contact_model_data$fiscal_year
+    ),
+    function(df) {
+      data.frame(
+        Fiscal_Year = df$fiscal_year[1],
+        Donors = nrow(df),
+        Contacted = sum(df$contacted),
+        Holdout = sum(df$contacted == 0),
+        Previous_Contact_Known = sum(
+          df$previously_contacted != "Not observed"
+        ),
+        Donation_Rate = round(
+          100 * mean(df$donated), 2
+        )
+      )
+    }
+  )
+)
+
+rownames(model_data_summary) <- NULL
+
+# Display modeling dataset summary
+knitr::kable(
+  model_data_summary,
+  digits = 2,
+  caption = "Donor-Level Contact Modeling Dataset"
+)
+```
+
+The final contact modeling dataset contains 4,000 donor-year observations spanning FY2022–FY2025, with consistent contacted and holdout group sizes across each year. Donation participation remained above 95% throughout the period, suggesting limited opportunity to increase participation among this population. The dataset also incorporates previous-year giving and available contact history to support further analysis of donor characteristics and outreach effectiveness. These historical features provide a foundation for investigating potential differences in donor responses to cultivation activities.
+
+### 6.19 Examine Historical Giving Differences by Contact Assignment
+Compare historical giving characteristics between contacted and holdout donors before estimating individual treatment effects. This analysis helps identify potential selection bias by examining whether donors assigned to receive outreach had different giving behaviors in the preceding fiscal year.
+```{r}
+#| label: contact-assignment-balance
+#| message: false
+#| warning: false
+
+# Compare previous-year giving by contact status
+assignment_balance <- do.call(
+  rbind,
+  lapply(
+    split(
+      contact_model_data,
+      contact_model_data$fiscal_year
+    ),
+    function(df) {
+
+      contacted <- subset(df, contacted == 1)
+      holdout <- subset(df, contacted == 0)
+
+      data.frame(
+        Fiscal_Year = df$fiscal_year[1],
+
+        Prior_Giving_Contacted = round(
+          mean(contacted$previous_year_giving), 2
+        ),
+
+        Prior_Giving_Holdout = round(
+          mean(holdout$previous_year_giving), 2
+        ),
+
+        Difference_Dollars = round(
+          mean(contacted$previous_year_giving) -
+          mean(holdout$previous_year_giving), 2
+        ),
+
+        Prior_Donation_Rate_Contacted = round(
+          100 * mean(contacted$gave_previous_year), 2
+        ),
+
+        Prior_Donation_Rate_Holdout = round(
+          100 * mean(holdout$gave_previous_year), 2
+        )
+      )
+    }
+  )
+)
+
+rownames(assignment_balance) <- NULL
+
+# Display historical giving comparison
+knitr::kable(
+  assignment_balance,
+  digits = 2,
+  col.names = c(
+    "Fiscal Year",
+    "Prior Giving: Contacted ($)",
+    "Prior Giving: Holdout ($)",
+    "Difference ($)",
+    "Prior Donation Rate: Contacted (%)",
+    "Prior Donation Rate: Holdout (%)"
+  ),
+  caption = "Historical Giving Balance Between Contacted and Holdout Donors"
+)
+```
+
+## 7. Model Reliability and Validation
+### 7.1 Investigate High AUC Across Donor Groups
+Our Random Forest model achieved a high AUC of 0.9240. To investigate whether this performance is influenced by donors with very old giving histories, we compare model accuracy across different groups based on when donors last contributed.
+```{r}
+# Function to evaluate model performance by donor group
+evaluate_group <- function(df, group_name) {
+
+  data.frame(
+    Group = group_name,
+    Donors = nrow(df),
+    Donation_Rate = round(100 * mean(df$donated_2026), 2),
+    ROC_AUC = if (length(unique(df$donated_2026)) == 2) {
+      round(calculate_auc(df$donated_2026, df$rf_prob), 4)
+    } else {
+      NA_real_
+    }
+  )
+}
+
+# Compare prediction performance across donor groups
+auc_diagnostic <- rbind(
+  evaluate_group(
+    test_data,
+    "All Historical Donors"
+  ),
+  evaluate_group(
+    subset(test_data, last_gift_year <= 2020),
+    "Last Donated Before FY2021"
+  ),
+  evaluate_group(
+    subset(test_data, last_gift_year >= 2021),
+    "Donated FY2021-FY2025"
+  ),
+  evaluate_group(
+    subset(test_data, last_gift_year >= 2023),
+    "Donated FY2023-FY2025"
+  )
+)
+
+# Display results
+knitr::kable(
+  auc_diagnostic,
+  digits = 4,
+  caption = "Random Forest Performance by Donor Activity"
+)
+```
+
+The results show that model performance varies across donor groups. The Random Forest model performed poorly for donors who last contributed before FY2021, with an AUC of 0.5045. However, performance remained high among more recently active donors. When restricting the analysis to donors who contributed during FY2023-FY2025, the AUC decreased to 0.8966. This suggests that donor activity history influences model performance, but additional testing is needed to understand why the AUC remains high.
+
+### 7.2 Evaluate Giving Recency as a Predictor
+Since giving recency was our strongest predictor, we test whether it can explain the high AUC scores on its own. We compare a simple recency-only model against our original Random Forest model.
+```{r}
+# Train logistic regression using only giving recency
+recency_model <- glm(
+  donated ~ log1p(years_since_last_gift),
+  data = train_data,
+  family = binomial()
+)
+
+# Predict FY2026 donation probabilities
+test_data$recency_prob <- predict(
+  recency_model,
+  newdata = test_data,
+  type = "response"
+)
+
+# Identify recently active donors
+recent_donors <- test_data$last_gift_year >= 2023
+
+# Compare AUC scores
+recency_comparison <- data.frame(
+  Donor_Group = c("All Donors", "Recently Active Donors"),
+  Recency_Only_AUC = c(
+    calculate_auc(test_data$donated_2026, test_data$recency_prob),
+    calculate_auc(test_data$donated_2026[recent_donors],
+                  test_data$recency_prob[recent_donors])
+  ),
+  Random_Forest_AUC = c(
+    calculate_auc(test_data$donated_2026, test_data$rf_prob),
+    calculate_auc(test_data$donated_2026[recent_donors],
+                  test_data$rf_prob[recent_donors])
+  )
+)
+
+knitr::kable(
+  recency_comparison,
+  digits = 4,
+  caption = "Recency-Only Model vs. Random Forest"
+)
+```
+The recency-only model achieved an AUC of 0.9124, suggesting that giving recency explains much of the original model's high performance. Among recently active donors, Random Forest performed better than the recency-only model (0.8966 versus 0.8246). This indicates that frequency and average giving provide additional predictive information. Further testing is needed to determine whether these patterns reflect genuine donor behavior or unusually predictable synthetic data.
+
+### 7.3 Evaluate Model Performance Within Recency Groups
+To further investigate the high AUC, compare donors who last donated in the same fiscal year. This allows us to evaluate whether the Random Forest can distinguish future donors when giving recency is held constant.
+```{r}
+# Evaluate donors with identical giving recency
+recency_groups <- do.call(rbind, lapply(2022:2024, function(yr) {
+
+  group <- subset(rf_valid, last_gift_year == yr)
+
+  data.frame(
+    Last_Gift_Year = yr,
+    Donors = nrow(group),
+    Donation_Rate = round(100 * mean(group$donated), 2),
+    Random_Forest_AUC = if (length(unique(group$donated)) == 2) {
+      round(calculate_auc(group$donated, group$rf_prob), 4)
+    } else {
+      NA_real_
+    }
+  )
+}))
+
+knitr::kable(
+  recency_groups,
+  caption = "Random Forest Performance Within Recency Groups"
+)
+```
+
+The results show that model performance decreases considerably when donors are grouped by their most recent giving year. The Random Forest achieved an AUC of 0.7149 among donors who last contributed in FY2024, compared with approximately 0.50 for donors who last contributed in FY2022 or FY2023. The large difference in donation rates across these groups suggests that giving recency explains much of the original model's high AUC.
+
+### 7.4 Examine Donation Retention Across Fiscal Years
+Examine whether donors who contributed in the previous fiscal year are consistently more likely to donate again compared with donors who have been inactive for at least one year.
+```{r}
+# Group donors by recent giving activity
+retention_data <- training_panel
+
+retention_data$Recency_Group <- ifelse(
+  retention_data$years_since_last_gift == 0,
+  "Donated Previous Year",
+  "Skipped At Least One Year"
+)
+
+# Calculate donation rates
+retention_summary <- aggregate(
+  donated ~ target_year + Recency_Group,
+  data = retention_data,
+  FUN = function(x) round(100 * mean(x), 2)
+)
+
+# Rename columns
+names(retention_summary) <- c(
+  "Fiscal_Year",
+  "Donor_Group",
+  "Donation_Rate"
+)
+
+# Display results
+knitr::kable(
+  retention_summary,
+  caption = "Donation Retention by Historical Activity"
+)
+```
+
+The results show a consistent difference in donation behavior across all four fiscal years. Approximately 75-78% of donors who contributed the previous year donated again, compared with roughly 3% of donors who skipped at least one year. This helps explain the unusually high AUC in our original model. We will now focus on predicting donor retention among previously active donors.
+
+### 7.5 Donor Retention Model with Time-Aware Validation
+Develop a logistic regression model to predict whether donors who contributed in the previous fiscal year will donate again. We use expanding-window validation to evaluate performance across multiple years while maintaining chronological order.
+```{r}
+# Focus on donors who gave in the previous fiscal year
+retention_panel <- subset(
+  training_panel,
+  years_since_last_gift == 0
+)
+
+# Evaluate across multiple chronological periods
+retention_results <- do.call(rbind, lapply(2023:2025, function(yr) {
+
+  train <- subset(retention_panel, target_year < yr)
+  valid <- subset(retention_panel, target_year == yr)
+
+  # Train model using historical giving characteristics
+  model <- glm(
+    donated ~ log1p(years_with_gifts) +
+      log1p(average_giving_per_active_year),
+    data = train,
+    family = binomial()
+  )
+
+  # Predict donation probabilities
+  predictions <- predict(model, newdata = valid, type = "response")
+
+  data.frame(
+    Validation_Year = yr,
+    Donors = nrow(valid),
+    Donation_Rate = round(100 * mean(valid$donated), 2),
+    ROC_AUC = round(calculate_auc(valid$donated, predictions), 4),
+    Brier_Score = round(mean((predictions - valid$donated)^2), 4)
+  )
+}))
+
+# Display results
+knitr::kable(
+  retention_results,
+  caption = "Donor Retention: Expanding-Window Validation"
+)
+```
+The retention model achieved consistent AUC scores between 0.67 and 0.68 across the three validation years. These results are considerably lower than our original model's AUC of 0.9240, suggesting that much of the earlier performance came from distinguishing active donors from long-inactive donors. Focusing on donor retention provides a more specific prediction task and a useful starting point for identifying donors at risk of not contributing again.
+
+### 7.6 Compare Retention Model Against Baseline
+Compare our retention model against a simple baseline that assigns donors the historical retention rate from the training years. This helps determine whether our model provides meaningful improvements in prediction accuracy.
+```{r}
+# Calculate baseline performance for each validation year
+retention_baseline <- do.call(rbind, lapply(2023:2025, function(yr) {
+
+  train <- subset(retention_panel, target_year < yr)
+  valid <- subset(retention_panel, target_year == yr)
+
+  baseline_prob <- mean(train$donated)
+
+  data.frame(
+    Validation_Year = yr,
+    Baseline_Brier = mean((baseline_prob - valid$donated)^2)
+  )
+}))
+
+# Compare model and baseline performance
+retention_check <- merge(
+  retention_results,
+  retention_baseline,
+  by = "Validation_Year"
+)
+
+retention_check$Brier_Improvement <- round(
+  retention_check$Baseline_Brier - retention_check$Brier_Score,
+  4
+)
+
+# Display results
+knitr::kable(
+  retention_check[, c(
+    "Validation_Year",
+    "ROC_AUC",
+    "Brier_Score",
+    "Baseline_Brier",
+    "Brier_Improvement"
+  )],
+  digits = 4,
+  caption = "Retention Model vs. Baseline Performance"
+)
+```
+
+The retention model consistently outperformed the baseline across all three validation years. Brier Scores improved by approximately 0.015 each year, indicating that historical giving characteristics provide useful information for predicting donor retention.
+
+### 7.7 Compare Logistic Regression and Random Forest for Donor Retention
+Compare Logistic Regression and Random Forest using the same historical predictors and expanding-window validation periods. This helps determine whether a more complex model improves donor retention predictions.
+```{r}
+# Evaluate Random Forest across chronological validation years
+retention_rf_results <- do.call(rbind, lapply(2023:2025, function(yr) {
+
+  train <- subset(retention_panel, target_year < yr)
+  valid <- subset(retention_panel, target_year == yr)
+
+  # Prepare model variables
+  train$donated_factor <- factor(train$donated, levels = c(0, 1))
+
+  train$log_frequency <- log1p(train$years_with_gifts)
+  valid$log_frequency <- log1p(valid$years_with_gifts)
+
+  train$log_average_giving <- log1p(train$average_giving_per_active_year)
+  valid$log_average_giving <- log1p(valid$average_giving_per_active_year)
+
+  # Train Random Forest
+  rf_model <- ranger::ranger(
+    donated_factor ~ log_frequency + log_average_giving,
+    data = train,
+    probability = TRUE,
+    num.trees = 100,
+    mtry = 2,
+    min.node.size = 100,
+    seed = 123
+  )
+
+  # Predict retention probabilities
+  rf_prob <- predict(rf_model, data = valid)$predictions[, "1"]
+
+  data.frame(
+    Validation_Year = yr,
+    RF_AUC = round(calculate_auc(valid$donated, rf_prob), 4),
+    RF_Brier = round(mean((rf_prob - valid$donated)^2), 4)
+  )
+}))
+
+# Compare both models
+retention_model_comparison <- merge(
+  retention_results[, c("Validation_Year", "ROC_AUC", "Brier_Score")],
+  retention_rf_results,
+  by = "Validation_Year"
+)
+
+names(retention_model_comparison)[2:3] <- c(
+  "Logistic_AUC", "Logistic_Brier"
+)
+
+# Display results
+knitr::kable(
+  retention_model_comparison,
+  digits = 4,
+  caption = "Logistic Regression vs. Random Forest: Donor Retention"
+)
+```
+
+Random Forest performed better than Logistic Regression across all three validation years, achieving AUC scores of approximately 0.71. Its Brier Scores were also consistently lower. These results suggest that Random Forest is the stronger model for predicting donor retention among recently active donors.
+
+### 7.8 Identify Donors at Risk of Not Returning
+Evaluate whether Random Forest can identify donors at risk of not contributing again. Using FY2025 validation data, we rank donors by their predicted retention probability and examine the 20% most likely to stop donating.
+```{r}
+# Prepare historical training and validation data
+risk_train <- subset(retention_panel, target_year <= 2024)
+risk_valid <- subset(retention_panel, target_year == 2025)
+
+# Prepare predictors
+risk_train$donated_factor <- factor(
+  risk_train$donated, levels = c(0, 1)
+)
+
+for (df_name in c("risk_train", "risk_valid")) {
+  df <- get(df_name)
+
+  df$log_frequency <- log1p(df$years_with_gifts)
+  df$log_average_giving <- log1p(df$average_giving_per_active_year)
+
+  assign(df_name, df)
+}
+
+# Train Random Forest
+risk_model <- ranger::ranger(
+  donated_factor ~ log_frequency + log_average_giving,
+  data = risk_train,
+  probability = TRUE,
+  num.trees = 100,
+  mtry = 2,
+  min.node.size = 100,
+  seed = 123
+)
+
+# Predict FY2025 retention probabilities
+risk_valid$retention_prob <- predict(
+  risk_model, data = risk_valid
+)$predictions[, "1"]
+
+# Rank donors from highest to lowest risk
+risk_valid <- risk_valid[order(risk_valid$retention_prob), ]
+
+# Select the highest-risk 20%
+top_n <- ceiling(0.20 * nrow(risk_valid))
+high_risk <- head(risk_valid, top_n)
+
+# Summarize results
+risk_summary <- data.frame(
+  Group = c("All Active Donors", "Highest-Risk 20%"),
+  Donors = c(nrow(risk_valid), nrow(high_risk)),
+  Non_Return_Rate = round(100 * c(
+    mean(risk_valid$donated == 0),
+    mean(high_risk$donated == 0)
+  ), 2)
+)
+
+# Display results
+knitr::kable(
+  risk_summary,
+  caption = "FY2025 Donor Retention Risk Analysis"
+)
+```
+
+The Random Forest model identified donors with a substantially higher risk of not returning. Among all previously active donors, 21.67% did not donate again, compared with 46.16% of donors in the highest-risk 20%. This suggests the model could help PBS Utah identify donors who may need additional attention.
+
+### 7.9 Evaluate Donor Risk Groups
+Divide donors into five risk groups based on their predicted retention probabilities. We then compare predicted and actual non-return rates to evaluate how well the model distinguishes between different levels of donor risk.
+```{r}
+# Assign donors to five risk groups
+risk_valid$Risk_Group <- factor(
+  c("Highest", "High", "Moderate", "Low", "Lowest")[
+    pmin(5, ceiling(5 * seq_len(nrow(risk_valid)) / nrow(risk_valid)))
+  ],
+  levels = c("Highest", "High", "Moderate", "Low", "Lowest")
+)
+
+# Calculate predicted and actual non-return rates
+risk_valid$Predicted_Risk <- 100 * (1 - risk_valid$retention_prob)
+risk_valid$Actual_Risk <- 100 * (1 - risk_valid$donated)
+
+# Summarize results
+risk_groups <- aggregate(
+  cbind(Predicted_Risk, Actual_Risk) ~ Risk_Group,
+  data = risk_valid,
+  FUN = mean
+)
+
+risk_groups$Donors <- as.integer(table(risk_valid$Risk_Group))
+risk_groups[, 2:3] <- round(risk_groups[, 2:3], 2)
+
+# Display results
+knitr::kable(
+  risk_groups,
+  caption = "FY2025 Donor Risk Group Comparison"
+)
+```
+The risk group analysis shows that Random Forest successfully separates donors by their likelihood of not returning. The highest-risk group had an actual non-return rate of 46.17%, compared with 10.11% in the lowest-risk group. Predicted and actual rates were also reasonably close, suggesting that the model provides useful risk estimates.
+
+### 7.10 Evaluate Donor Retention on FY2026
+Train our final retention model using FY2022-FY2025 and evaluate its performance on FY2026. This helps determine whether the model continues to identify donors at risk of not returning in the following year.
+```{r}
+# Prepare final training data
+final_train <- retention_panel
+final_train$donated_factor <- factor(
+  final_train$donated, levels = c(0, 1)
+)
+
+final_train$log_frequency <- log1p(final_train$years_with_gifts)
+final_train$log_average_giving <- log1p(
+  final_train$average_giving_per_active_year
+)
+
+# Train final Random Forest
+final_retention_model <- ranger::ranger(
+  donated_factor ~ log_frequency + log_average_giving,
+  data = final_train,
+  probability = TRUE,
+  num.trees = 100,
+  mtry = 2,
+  min.node.size = 100,
+  seed = 123
+)
+
+# Select FY2026 donors active in FY2025
+retention_2026 <- subset(
+  test_data, years_since_last_gift == 0
+)
+
+retention_2026$log_frequency <- log1p(
+  retention_2026$years_with_gifts
+)
+retention_2026$log_average_giving <- log1p(
+  retention_2026$average_giving_per_active_year
+)
+
+# Predict FY2026 retention
+retention_2026$retention_prob <- predict(
+  final_retention_model, data = retention_2026
+)$predictions[, "1"]
+
+# Evaluate model performance
+final_results <- data.frame(
+  Donors = nrow(retention_2026),
+  Retention_Rate = round(100 * mean(retention_2026$donated_2026), 2),
+  ROC_AUC = round(calculate_auc(
+    retention_2026$donated_2026,
+    retention_2026$retention_prob
+  ), 4),
+  Brier_Score = round(mean(
+    (retention_2026$retention_prob - retention_2026$donated_2026)^2
+  ), 4)
+)
+
+knitr::kable(
+  final_results,
+  caption = "FY2026 Donor Retention Model Performance"
+)
+```
+The FY2026 retention model achieved an AUC of 0.7205 and Brier Score of 0.1444. These results are consistent with our earlier validation scores, suggesting that the model can identify meaningful differences in donor retention risk across fiscal years.
+
+### 7.11 Evaluate FY2026 Donor Risk Prioritization
+Evaluate how effectively the model identifies donors at risk of not returning. Focus on the highest-risk 20% and measure how many actual non-returning donors this group captures.
+```{r}
+# Rank FY2026 donors by predicted retention probability
+retention_2026 <- retention_2026[
+  order(retention_2026$retention_prob),
+]
+
+# Select highest-risk 20%
+high_risk_2026 <- head(
+  retention_2026,
+  ceiling(0.20 * nrow(retention_2026))
+)
+
+# Calculate donor attrition
+all_non_returners <- sum(retention_2026$donated_2026 == 0)
+high_risk_non_returners <- sum(high_risk_2026$donated_2026 == 0)
+
+# Summarize targeting performance
+targeting_results <- data.frame(
+  Group = c("All Donors", "Highest-Risk 20%"),
+  Donors = c(nrow(retention_2026), nrow(high_risk_2026)),
+  Non_Return_Rate = round(100 * c(
+    mean(retention_2026$donated_2026 == 0),
+    mean(high_risk_2026$donated_2026 == 0)
+  ), 2),
+  Non_Returners_Captured = c(
+    100,
+    round(100 * high_risk_non_returners / all_non_returners, 2)
+  )
+)
+
+knitr::kable(
+  targeting_results,
+  caption = "FY2026 Donor Risk Prioritization"
+)
+```
+
+The FY2026 analysis shows that the highest-risk 20% of donors accounted for 44.71% of all non-returning donors. Their non-return rate was 46.45%, compared with 20.78% overall. This suggests that the model can help PBS Utah identify donors at greater risk of stopping their contributions.
+
+### 7.12 Compare Random Forest Against Simple Targeting Rules
+Compare our Random Forest predictions against two simpler donor selection methods. This helps determine whether machine learning provides additional value beyond basic historical giving characteristics.
+```{r}
+# Select the same number of donors for each approach
+n_target <- ceiling(0.20 * nrow(retention_2026))
+
+# Define targeting approaches
+targeting_methods <- list(
+  "Random Forest" = order(retention_2026$retention_prob),
+  "Fewest Giving Years" = order(
+    retention_2026$years_with_gifts
+  ),
+  "Lowest Average Giving" = order(
+    retention_2026$average_giving_per_active_year
+  )
+)
+
+# Evaluate each approach
+targeting_comparison <- do.call(rbind, lapply(
+  names(targeting_methods), function(method) {
+
+    selected <- retention_2026[
+      head(targeting_methods[[method]], n_target),
+    ]
+
+    data.frame(
+      Method = method,
+      Non_Return_Rate = round(
+        100 * mean(selected$donated_2026 == 0), 2
+      ),
+      Non_Returners_Captured = round(
+        100 * sum(selected$donated_2026 == 0) /
+          all_non_returners, 2
+      )
+    )
+  }
+))
+
+# Display results
+knitr::kable(
+  targeting_comparison,
+  caption = "FY2026 Comparison of Donor Targeting Methods"
+)
+```
+
+The Random Forest model captured 44.71% of non-returning donors by targeting the highest-risk 20%. However, selecting donors with the lowest average historical giving captured 44.28%, suggesting that a simpler targeting method may perform nearly as well. We will evaluate this comparison using FY2025 to determine whether the results are consistent.
+
+### 7.13 Validate Targeting Methods Using FY2025
+Compare Random Forest against simpler donor targeting methods using FY2025 validation data. This helps determine whether the additional complexity of machine learning consistently improves donor prioritization.
+```{r}
+# Select highest-risk 20% of FY2025 donors
+n_target_2025 <- ceiling(0.20 * nrow(risk_valid))
+
+# Compare targeting methods
+methods_2025 <- list(
+  "Random Forest" = order(risk_valid$retention_prob),
+  "Fewest Giving Years" = order(risk_valid$years_with_gifts),
+  "Lowest Average Giving" = order(
+    risk_valid$average_giving_per_active_year
+  )
+)
+
+# Calculate performance
+comparison_2025 <- do.call(rbind, lapply(
+  names(methods_2025), function(method) {
+
+    selected <- head(methods_2025[[method]], n_target_2025)
+
+    data.frame(
+      Method = method,
+      Non_Return_Rate = round(
+        100 * mean(risk_valid$donated[selected] == 0), 2
+      ),
+      Non_Returners_Captured = round(
+        100 * sum(risk_valid$donated[selected] == 0) /
+          sum(risk_valid$donated == 0), 2
+      )
+    )
+  }
+))
+
+# Display results
+knitr::kable(
+  comparison_2025,
+  caption = "FY2025 Comparison of Donor Targeting Methods"
+)
+```
+
+The FY2025 results show that targeting donors with the lowest average historical giving performed slightly better than Random Forest, capturing 42.84% of non-returners compared with 42.61%. Combined with the FY2026 results, this suggests that simpler donor targeting methods may provide similar value with less complexity.
+
+### 7.14 Evaluate Donor Contact Assignment
+Before developing an uplift model, examine whether historical donor characteristics can predict contact assignment. This helps identify possible differences between contacted and holdout donors that could affect our analysis of outreach effectiveness.
+```{r}
+# Separate historical training and validation periods
+contact_train <- subset(contact_model_data, fiscal_year <= 2024)
+contact_valid <- subset(contact_model_data, fiscal_year == 2025)
+
+# Predict contact assignment using historical characteristics
+contact_assignment_model <- glm(
+  contacted ~ log1p(previous_year_giving) +
+    previously_contacted + portfolio_id,
+  data = contact_train,
+  family = binomial()
+)
+
+# Predict FY2025 contact probabilities
+contact_valid$contact_prob <- predict(
+  contact_assignment_model,
+  newdata = contact_valid,
+  type = "response"
+)
+
+# Evaluate whether contact assignment is predictable
+assignment_results <- data.frame(
+  Donors = nrow(contact_valid),
+  Contacted_Rate = round(100 * mean(contact_valid$contacted), 2),
+  ROC_AUC = round(calculate_auc(
+    contact_valid$contacted,
+    contact_valid$contact_prob
+  ), 4)
+)
+
+knitr::kable(
+  assignment_results,
+  caption = "FY2025 Contact Assignment Predictability"
+)
+```
+
+The contact assignment model achieved an AUC of 0.506, suggesting that the historical characteristics examined provided little ability to predict which donors received outreach. Although this is encouraging, it does not establish random assignment. We next examine whether contact is associated with differences in donation amounts.
+
+### 7.15 Evaluate Adjusted Giving Differences
+Compare annual giving between contacted and holdout donors. We then adjust for historical giving, previous contact, fiscal year, and portfolio assignment to examine whether the difference changes after accounting for these characteristics.
+```{r}
+# Calculate unadjusted giving difference
+raw_difference <- with(
+  contact_model_data,
+  mean(annual_giving[contacted == 1]) -
+    mean(annual_giving[contacted == 0])
+)
+
+# Estimate adjusted giving difference
+giving_model <- lm(
+  annual_giving ~ contacted +
+    log1p(previous_year_giving) +
+    previously_contacted +
+    factor(fiscal_year) +
+    factor(portfolio_id),
+  data = contact_model_data
+)
+
+# Extract adjusted difference
+adjusted_difference <- coef(giving_model)["contacted"]
+
+# Compare results
+giving_comparison <- data.frame(
+  Method = c("Unadjusted", "Adjusted"),
+  Giving_Difference = round(
+    c(raw_difference, adjusted_difference), 2
+  )
+)
+
+knitr::kable(
+  giving_comparison,
+  caption = "Contacted vs. Holdout: Annual Giving Differences"
+)
+```
+
+The adjusted analysis found that contacted donors contributed approximately $6.18 more annually than holdout donors, compared with an unadjusted difference of $5.80. This suggests a small positive relationship between contact and giving, although further testing is needed to determine whether the difference is statistically meaningful.
+
+### 7.16 Evaluate Statistical Significance of Contact Differences
+Calculate a 95% confidence interval for the adjusted giving difference, accounting for donors who appear in multiple fiscal years.
+```{r}
+# Account for repeated observations from the same donor
+X <- model.matrix(giving_model)
+errors <- residuals(giving_model)
+
+donor_ids <- contact_model_data$constituent_id[
+  as.integer(rownames(model.frame(giving_model)))
+]
+
+# Calculate donor-clustered standard errors
+cluster_scores <- rowsum(X * as.numeric(errors), donor_ids)
+
+G <- nrow(cluster_scores)
+N <- nrow(X)
+K <- ncol(X)
+
+bread <- solve(crossprod(X))
+
+cluster_vcov <- (G / (G - 1)) * ((N - 1) / (N - K)) *
+  bread %*% crossprod(cluster_scores) %*% bread
+
+# Calculate estimate, confidence interval, and p-value
+estimate <- unname(coef(giving_model)["contacted"])
+standard_error <- sqrt(cluster_vcov["contacted", "contacted"])
+critical_value <- qt(0.975, df = G - 1)
+
+significance_results <- data.frame(
+  Adjusted_Difference = round(estimate, 2),
+  CI_Lower = round(estimate - critical_value * standard_error, 2),
+  CI_Upper = round(estimate + critical_value * standard_error, 2),
+  P_Value = round(
+    2 * pt(-abs(estimate / standard_error), df = G - 1), 4
+  )
+)
+
+# Display results
+knitr::kable(
+  significance_results,
+  caption = "Statistical Significance of Adjusted Giving Difference"
+)
+```
+
+The adjusted analysis estimated that contacted donors gave $6.18 more annually than holdout donors. However, the difference was not statistically significant (p = 0.2827), and the 95% confidence interval ranged from -$5.10 to $17.45. This means we do not have enough evidence to conclude that contacting donors increased their giving.
+
+### 7.17 Assess Uplift Modeling Feasibility
+Although uplift modeling could help PBS Utah identify donors who would benefit most from outreach, our current results suggest several limitations. The cultivation dataset contains only 4,000 donor-year observations, donation participation is already above 95%, and we have not confirmed that contact assignment was randomized.
+
+Because the average giving difference was not statistically significant and the timing of outreach remains uncertain, individual treatment effects may be difficult to estimate reliably. For now, our donor retention model provides a more defensible approach for identifying donors at risk of not returning.
+
+## 8. Final Findings and Business Recommendations
+### 8.1 Key Modeling Findings
+My analysis identified several important insights into PBS Utah's donor behavior, retention, and outreach effectiveness.
+
+1. **Giving recency was the strongest predictor of future donations.** Approximately 75–78% of donors who contributed the previous year donated again, compared with only 2.70–3.43% of donors who skipped at least one year. Our original Random Forest AUC of 0.9240 was largely explained by this difference, as a recency-only model achieved an AUC of 0.9124. This suggested that the original prediction task was unusually easy, although data leakage was not confirmed.
+
+2. **Random Forest performed best for donor retention.** After focusing on previously active donors, Random Forest achieved AUC scores of 0.7102, 0.7090, and 0.7089 across FY2023–FY2025 using expanding-window validation. It achieved an AUC of 0.7205 and Brier Score of 0.1444 in FY2026, outperforming Logistic Regression.
+
+3. **The model successfully identified donors at risk of leaving.** In FY2026, the highest-risk 20% of donors had a 46.45% non-return rate, compared with 20.78% overall. This group captured 44.71% of all non-returning donors, demonstrating the model's usefulness for donor prioritization.
+
+4. **Simpler targeting methods performed nearly as well.** In FY2026, selecting donors with the lowest historical average giving captured 44.28% of non-returners, compared with 44.71% using Random Forest. This suggests that a simpler approach may offer similar results with less complexity.
+
+5. **The impact of donor outreach remained uncertain.** Contacted donors gave an adjusted average of $6.18 more annually than holdout donors, but the difference was not statistically significant (p = 0.2827; 95% CI: -$5.10 to $17.45). Therefore, we cannot conclude that outreach directly increased giving.
+
+### 8.2 Business Recommendations
+
+Based on these findings, we recommend that PBS Utah:
+
+1. **Prioritize donor retention.** Focus on maintaining relationships with recently active donors, who demonstrated substantially higher future donation rates than inactive donors.
+
+2. **Use donor risk scores to guide prioritization.** Random Forest identified 44.71% of non-returning donors within the highest-risk 20%, allowing PBS Utah to narrow its focus when reviewing donors at risk of leaving.
+
+3. **Consider simpler targeting methods.** Since average historical giving performed almost as well as Random Forest, PBS Utah should evaluate whether a simpler, more transparent approach could meet its needs.
+
+4. **Improve outreach evaluation.** Randomized contact and holdout groups, documented outreach dates, and tracked donation outcomes would help determine whether contacting donors generates additional giving and support future uplift modeling.
+
+### 8.3 Final Conclusion
+
+Our analysis found that historical giving behavior, particularly recency, is a strong predictor of future donations. Random Forest performed best for donor retention, achieving an FY2026 AUC of 0.7205 and identifying 44.71% of non-returners within the highest-risk 20%.
+
+However, simpler targeting methods produced comparable results, and our contact-effectiveness analysis did not establish a statistically significant benefit from outreach. Overall, our findings support using donor retention predictions to inform PBS Utah's fundraising decisions while improving outreach data collection before developing individualized uplift recommendations.
+
+
+## AI Note:
+I used ChatGPT and Claude Code throughout the modeling and interpretation process as supporting tools for coding, analysis, and interpreting results. I directed the AI at each stage based on my own modeling plan and initial analysis. I also asked the AI to verify its outputs and independently reviewed the results to ensure accuracy. While AI assisted with various aspects of the process, the overall approach, decisions, and direction were guided by my own reasoning and analysis.
+
+
+
+
+
+
+
