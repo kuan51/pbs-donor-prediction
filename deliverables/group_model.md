@@ -200,7 +200,7 @@ spouse_of    <- set_names(spouses$spouse_constituent_id, spouses$constituent_id)
 household_of <- function(id) unname(coalesce(pmin(id, spouse_of[id]), id))
 
 # Five folds by household. Households with a band year in training are dealt out separately from the rest,
-# so each fold gets about the same number of band givers.
+# so each fold gets about the same number of households with a band giver.
 set.seed(seed_val)
 households <- train |>
   mutate(household = household_of(constituent_id)) |>
@@ -517,10 +517,11 @@ reasons behind each ranking as a deliverable.
 
 On the test year both tree models do better at the top of the list. The
 forest’s PR-AUC is 0.541 and boosting’s is 0.505, compared with 0.485
-for logistic regression, which comes last of the three on both measures.
-One year can’t settle those differences, but they mark the forest as the
-model to retest next year. In the full list of 1,000 names, every scorer
-finds 54.6 to 56.0 of the 65 band givers, the rule included.
+for logistic regression, which comes last of the three on both ROC-AUC
+and PR-AUC. One year can’t settle those differences, but they mark the
+forest as the model to retest next year. In the full list of 1,000
+names, every scorer finds 54.6 to 56.0 of the 65 band givers, the rule
+included.
 
 ## 6. Performance of the chosen model
 
@@ -530,11 +531,11 @@ and scored on those same rows. The cross-validation row reuses section
 4’s out-of-fold scores, pooled within each outcome year before computing
 the metrics. So its PR-AUC differs from section 4’s average over folds.
 The FY2026 test gives the fairest estimate in this notebook, because no
-choice here used it. It isn’t fully untouched, though. The individual
-notebooks also tested on FY2026, and this notebook’s logistic model and
-rule come from one of them. The code computes list metrics within each
-year and then averages them, and every list draws from one year’s
-donors.
+choice here used it. It isn’t fully untouched, though. All four
+individual notebooks used FY2026 outcomes, three as a test year and one
+inside its cross-validation. This notebook’s logistic model and rule
+come from one of them. The code computes list metrics within each year
+and then averages them, and every list draws from one year’s donors.
 
 ``` r
 best <- final_scorers[[chosen$model]]
@@ -580,12 +581,12 @@ deliverable. The next table gives the chosen model’s odds ratios.
 
 ``` r
 # The chosen model refit on all training rows. An odds ratio above 1 raises the odds of band giving next year for a
-# one-unit rise in that input, holding the others fixed. The giving level is compared with $1-249.
+# one-unit rise in that input, holding the others fixed. The giving level is compared with $1-249. The intervals
+# treat each weighted row as independent, so they're too narrow.
 final_glm <- glm_fit(train)
 odds <- tibble(term = names(coef(final_glm)), odds_ratio = exp(coef(final_glm)),
                low = exp(confint.default(final_glm)[, 1]), high = exp(confint.default(final_glm)[, 2])) |>
   filter(term != "(Intercept)")
-or_of <- function(t) odds$odds_ratio[odds$term == t]  # one odds ratio, for the text
 kable(odds, digits = 2, col.names = c("Input", "Odds ratio", "95% low", "95% high"),
       caption = "Odds ratios of the chosen model, trained on FY2022-FY2025 (Wald intervals)")
 ```
@@ -607,14 +608,15 @@ kable(odds, digits = 2, col.names = c("Input", "Odds ratio", "95% low", "95% hig
 Odds ratios of the chosen model, trained on FY2022-FY2025 (Wald
 intervals)
 
-This year’s giving level drives the ranking. Compared with someone who
-gave \$1 to \$249, a donor who gave \$600 to \$1,199 has 58 times the
-odds of band giving next year. A donor already in the band has 85 times
-the odds. A higher best earlier year also raises the odds, by a factor
-of 1.19 for each step in its log. The other inputs’ intervals include 1,
-because they overlap with the giving level and with each other. The
-individual report’s collinearity check found that these inputs overlap.
-Their single coefficients show direction at best.
+This year’s giving level drives the ranking. The giving levels have the
+largest odds ratios in the table, and they rise with each level up to
+the band. A higher best earlier year also points toward band giving.
+Each odds ratio assumes the other inputs don’t change, which real donors
+can’t do, because the history inputs move with the giving level. The
+table shows direction, not size. The other inputs’ intervals include 1,
+and the collinearity check in an individual notebook found the
+band-history inputs overlap. These Wald intervals also treat each
+weighted row as independent, which makes them too narrow.
 
 A ROC-AUC near 0.94 makes the problem look easier than it is. An
 individual notebook showed, for any gift, that much of a high ROC-AUC
@@ -774,7 +776,7 @@ dollar_fit <- function(d, v) {
   lm_robust(reformulate("contacted", v), data = d, fixed_effects = ~portfolio_year,
             clusters = constituent_id, se_type = "CR2") |> tidy()
 }
-# Sponsor credits count toward the band but stay out of the dollar measures, as in the individual report.
+# Sponsor credits count toward the band but stay out of the dollar measures, as in the individual notebook it reuses.
 trial <- mutate(trial, own_plus_daf = next_own + next_daf)
 adopted <- filter(trial, program_adopted)
 dollars <- bind_rows(dollar_fit(adopted, "next_own"), dollar_fit(adopted, "own_plus_daf"),
@@ -822,9 +824,11 @@ Whether the officer program itself raised the effect remains open.
 Adoption wasn’t randomized, so the larger gain in adopted portfolios may
 reflect other differences between portfolios. A placebo check in an
 individual notebook found a small gap between the first two adopters and
-the rest before adoption, reported without an interval. Section 5’s
-models and this trial together answer the data dictionary’s request for
-results without and with the contacted indicator.
+the rest before adoption, reported without an interval. The data
+dictionary also asks for crossing-propensity results with the contacted
+indicator as a model input. Section 5’s models leave contact out, and
+the trial compares the two arms directly. That request is only partly
+met.
 
 ## 8. A second model for donors who stop giving
 
@@ -946,21 +950,23 @@ computing them here.
 
 | Notebook | Target and test | Main results there | How this notebook differs |
 |----|----|----|----|
-| Ian Christiansen, `team/IanChristiansen/Individual_Modeling_IC.qmd` | Any gift next year, scored for everyone who ever gave, with training on FY2022-FY2024, validation on FY2025, and a test on FY2026. Lapse among last year’s donors, with expanding-window validation on FY2023-FY2025 and a test on FY2026. | Random forest ROC-AUC of 0.9240 for any gift in FY2026. Lapse forest ROC-AUC of 0.7205. The forest’s riskiest 20% caught 44.71% of non-returners, and the lowest average givers 44.28%. Contact assignment ROC-AUC of 0.506 in FY2025. Placebo difference-in-differences of −1.60 points. | The band as the target, scored only for last year’s givers. Soft credits count, organization accounts are out, and contacted people are out of training. |
-| Helen He, `team/yutong_he/yutong_model.qmd` | \$1,200 or more with no upper limit, among prior-year donors. A rolling out-of-time test on FY2023-FY2025 and a final test on FY2026. | FY2026 logistic regression PR-AUC of 0.427 and ROC-AUC of 0.939. A one-variable benchmark scored 0.371 and 0.938. The top 10% captured 0.902 of positives, and the benchmark’s top 10% 0.919. | The \$25,000 upper limit, legacy gifts counted, organization accounts out, and contacted people out of training. |
-| Phan Chung, `team/PhanChung/Modelingupdated_PhanC.ipynb` | \$1,200 or more with no upper limit. Five-fold cross-validation on outcome years FY2022-FY2026, grouped by spouse household, with no labelled test year. | Gradient boosting and logistic regression each had a mean cross-validated ROC-AUC of 0.96 and average precision of 0.40 across folds. A random forest scored 0.93 and 0.31 on the same measures. Soft-credit rows were 3,165 of 161,432 but had 302 of the 495 positives. That notebook picked gradient boosting as its final model. | The \$25,000 upper limit, a labelled test year, legacy gifts counted, contacted people out of training, and R in place of Python. |
+| Ian Christiansen, `team/IanChristiansen/Individual_Modeling_IC.qmd` | Any gift next year, scored for everyone who ever gave, with training on FY2022-FY2024, validation on FY2025, and a test on FY2026. Lapse among last year’s donors, with expanding-window validation on FY2023-FY2025 and a test on FY2026. | Random forest ROC-AUC of 0.9240 for any gift in FY2026. Lapse forest ROC-AUC of 0.7205. The forest’s riskiest 20% caught 44.71% of non-returners, and the lowest average givers 44.28%. Contact assignment ROC-AUC of 0.506 in FY2025. Placebo difference-in-differences of −1.60 points in the any-gift rate. | The band as the target, scored only for last year’s givers. Soft credits count, organization accounts are out, and people contacted that year are out of training. |
+| Helen He, `team/yutong_he/yutong_model.qmd` | \$1,200 or more with no upper limit, among prior-year donors. A rolling out-of-time test on FY2023-FY2025 and a final test on FY2026. | FY2026 logistic regression PR-AUC of 0.427 and ROC-AUC of 0.939. A one-variable benchmark scored 0.371 and 0.938. The top 10% captured 0.902 of positives, and the benchmark’s top 10% 0.919. | The \$25,000 upper limit, legacy gifts counted, organization accounts out, and people contacted that year out of training. |
+| Phan Chung, `team/PhanChung/Modelingupdated_PhanC.ipynb` | \$1,200 or more with no upper limit. Five-fold cross-validation on outcome years FY2022-FY2026, grouped by spouse household, with no labelled test year. | Gradient boosting and logistic regression each had a mean cross-validated ROC-AUC of 0.96 and average precision of 0.40 across folds. A random forest scored 0.93 and 0.31 on the same measures. Soft-credit rows were 3,165 of 161,432 but had 302 of the 495 positives. That notebook picked gradient boosting as its final model. | The \$25,000 upper limit, a labelled test year, legacy gifts counted, organization accounts out, people contacted that year out of training, and R in place of Python. |
 | Rex Linder, `team/rex/model.qmd` | The band. A forward test on FY2024-FY2026 and person-level cross-validation. | FY2026 ROC-AUC of 0.937 for logistic regression and 0.929 for the giving-level rule. A trial gain of 5.4 points in adopted portfolios. | Household folds, forest and boosting compared, and a lapse model added. |
 
 This notebook reproduces the two FY2026 ROC-AUC figures from the last
 row exactly, because it trains logistic regression on the same rows with
 the same weights. Of the notebooks that ranked band or \$1,200-or-more
 givers, none found a tree model that clearly beat logistic regression.
-Where a notebook compared a simple prior-giving benchmark, the benchmark
-came close on ROC-AUC. The fuller models gained most on PR-AUC in the
-notebooks that reported it. This notebook’s FY2026 test gives the first
-sign that a forest might rank band givers better. This lapse forest uses
-more inputs and a different population than the one in the first row.
-Either could explain its larger lead over the simple rule.
+Where a notebook compared a simple prior-giving benchmark across all its
+donors, the benchmark came close on ROC-AUC. Among recently active
+donors, one notebook found its forest clearly ahead of a recency-only
+benchmark. The fuller models gained most on PR-AUC in the notebooks that
+reported it. This notebook’s FY2026 test gives the first sign that a
+forest might rank band givers better. This lapse forest uses more inputs
+and a different population than the one in the first row. Either could
+explain its larger lead over the simple rule.
 
 ## Contributions
 
@@ -990,7 +996,8 @@ computed result in the text comes from inline code that reads the
 objects computed before it. Claude Code checked the typed figures in the
 appendix with each notebook’s printed output. The code ran end to end
 from the repo root before any prose existed. Independent verifier agents
-then checked the numbers, the rubric coverage and the appendix, and
-Claude Code fixed the problems they confirmed. The prose passes the Vale
-linter with the Microsoft and ai-tells styles, except for the first
+then checked the numbers, the rubric coverage, and the appendix. Claude
+Code fixed the problems they confirmed, except one data-cleaning choice
+kept to match the group’s exploratory analysis. The prose passes the
+Vale linter with the Microsoft and ai-tells styles, except for the first
 person this notebook uses on purpose and the rubric’s own terms.
