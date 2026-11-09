@@ -42,8 +42,8 @@ names, the model and the rule find about the same number of band donors. The mod
 band donors closer to the top of the list, which shows in its higher PR-AUC, a measure
 that rewards exactly that. In FY2026 its lead in ROC-AUC was wider among people not yet
 in the band, at 0.832 compared with 0.809 for the rule. Cross-validation by person gives
-the same picture. Pooled over all five outcome years, the out-of-fold ROC-AUC is 0.953
-for the model and 0.951 for the rule. The model's PR-AUC is 0.460, compared with 0.394
+the same picture. Pooled over all five outcome years, the out-of-fold ROC-AUC is 0.952
+for the model and 0.951 for the rule. The model's PR-AUC is 0.457, compared with 0.394
 for the rule.
 
 In the trial, officers nominated donors who gave under $1,200, and a random draw held
@@ -70,7 +70,7 @@ station's decision on these credits affects both the headline and the dollars.
 For officer lists, the models point the same way if one odds ratio holds. Under that
 assumption, contact adds the most where the starting chance is highest, up to a chance
 of about 33%. In the trial, the highest observed starting chance, the top tier's
-held-out rate, was about 9%, and Model 1 puts about 99% of nominees below 33%. So
+held-out rate, was about 9%, and Model 1 puts about 99% of nominees below the turning point. So
 officers would get the most from the nominees Model 1 ranks highest among those still
 under $1,200. Cross-validation with the same split tested this rule. Out of fold, its
 predicted gains put the three tiers in the right order, but the tiers already show that.
@@ -189,9 +189,9 @@ score comes from a model that never saw the row it scores. Here the split is by 
 Each person who ever gave goes to one of five folds at random, and all that person's
 rows stay in that fold in both models. A person's other years never help score them. In
 section 19, each nominee's Model 1 score and odds ratio come from fits that never saw
-that nominee. The table below shows the result. Each fold has 28,934 people, with 39,272
-to 40,399 person-years from FY2021 on and 746 to 847 trial nominations. Band years from
-FY2021 on vary more, from 86 to 173 per fold, because each person's band years all go to
+that nominee. The table below shows the result. Each fold has 28,934 people, with 39,649
+to 40,174 person-years from FY2021 on and 774 to 836 trial nominations. Band years from
+FY2021 on vary more, from 101 to 151 per fold, because each person's band years all go to
 the same fold.
 
 ```{r}
@@ -199,7 +199,7 @@ the same fold.
 # One random fold per person, shared by both models, so no person's rows ever score themselves.
 # Radix sort and a fixed generator make the folds the same on any machine with the same data.
 RNGkind("Mersenne-Twister", "Inversion", "Rejection")
-set.seed(2026)
+set.seed(seed_val)
 folds <- tibble(constituent_id = sort(unique(person_year$constituent_id), method = "radix")) |>
   mutate(fold = sample(rep(1:5, length.out = n())))
 stopifnot(all(cultivation$constituent_id %in% folds$constituent_id))
@@ -480,18 +480,18 @@ knitr::kable(subgroups, digits = 3, format.args = list(big.mark = ","),
 Cross-validation agrees with the forward test on ROC-AUC. Each fold's model learns from
 the untreated rows of the other four folds, across all five outcome years, and then
 scores its own fold. The rule has nothing to learn. It scores the same rows as before.
-In this split, the model's out-of-fold ROC-AUC runs from 0.934 to 0.969 across the five
-folds. The rule's runs from 0.922 to 0.974 on the same folds. Pooled over all five
-outcome years, they're 0.953 and 0.951. On that measure the two are close. The
+In this split, the model's out-of-fold ROC-AUC runs from 0.943 to 0.979 across the five
+folds. The rule's runs from 0.934 to 0.976 on the same folds. Pooled over all five
+outcome years, they're 0.952 and 0.951. On that measure the two are close. The
 difference shows at the top of the list. The model's PR-AUC is higher than the rule's in
-each outcome year of this split. Pooled over the five years, it's 0.460, compared with
+each outcome year of this split. Pooled over the five years, it's 0.457, compared with
 0.394 for the rule. Both put about the same number of band donors in their top 149 names
-each year.
+each year. The widest gap, in FY2022, is 59 for the model and about 55 for the rule.
 
 On the three test years that the forward test also scores, the cross-validated ROC-AUC
-is within 0.003 of the forward test, as the last table shows. Its PR-AUC differs more.
-It's higher than the forward test's by 0.070 in FY2024 and by 0.034 in FY2025, and lower
-by 0.016 in FY2026, as the table shows. Cross-validation trains on more rows and on
+is within 0.01 of the forward test, as the last table shows. Its PR-AUC differs more in
+FY2024, where it's 0.085 higher than the forward test's. In FY2025 and FY2026 it's lower,
+by 0.002 and 0.007, as the table shows. Cross-validation trains on more rows and on
 later years. So the forward test remains the better guide to how the model would perform
 in use. The out-of-fold model expects 337 band donors over the five years, and 332
 occurred, which is close by construction for a logistic fit. The yearly counts are the
@@ -672,8 +672,8 @@ years used. As the window grows from FY2022-FY2023 to FY2022-FY2025, the coeffic
 −0.13. The coefficients of the three totals change by about 0.2 or less. That pattern,
 where overlapping inputs trade weight from one window to the next, is consistent with
 collinearity. The cross-validation fits in section 8 show the same instability across
-groups of people. Across the five folds, the coefficient of `never_band` runs from −0.75
-to 0.24. Its sign depends on which people the model sees.
+groups of people. Across the five folds, the coefficient of `never_band` runs from −0.97
+to 0.62. Its sign depends on which people the model sees.
 
 ```{r}
 #| label: windows
@@ -923,7 +923,7 @@ table's because the model borrows strength across tiers. For the top tier, the m
 interval is 11.5 to 27.5 points, compared with 7.8 to 27.8 in the raw table. That
 borrowing rests on the constant odds ratio assumption, which section 14 tests. Section
 19 refits this model five times, each time without one fold of people. In this split the
-odds ratio ranges from 3.62 to 4.85 across those refits, well over 1 each time. With only
+odds ratio ranges from 3.07 to 8.32 across those refits, well over 1 each time. With only
 8 held-out band givers, though, its size moves noticeably with the nominees left out.
 
 ```{r}
@@ -1225,8 +1225,8 @@ band donor. At 2% it adds 5.7 points, at 5% 12.8 points, and at 8.8%, the top ti
 held-out rate, 19.6 points. At that top rate about 5 contacts yield one extra band donor.
 Given an odds ratio of 4.1, uplift increases with `p0` for every starting chance below
 about 33%. Average starting chances in the trial, 2.2% overall and 8.8% in the top tier,
-are far below that point. Section 19 shows that Model 1 puts about 99% of individual
-nominees below it. So if one odds ratio holds, the best nominees to contact are the ones
+are far below that point. Section 19 shows that about 99% of nominees fall below their
+fold's turning point. So if one odds ratio holds, the best nominees to contact are the ones
 Model 1 already ranks highest, as long as they're still under $1,200.
 
 ```{r}
@@ -1246,34 +1246,35 @@ Out of fold, the uplift rule gets the order of the tiers right, but the trial ca
 confirm that it adds much within them. This section uses the folds from section 2. For
 the nominees in each fold, the starting chance `p0` is Model 1's out-of-fold score from
 section 8. The odds ratio comes from refitting section 13's model on the other four
-folds. It ranges from 3.62 to 4.85 across folds, compared with 4.1 on all the data. One
+folds. It ranges from 3.07 to 8.32 across folds, compared with 4.1 on all the data. One
 nominee gave nothing in the selection year and so has no Model 1 score, which leaves
 1,499 of the 1,500 adopted nominations. Like section 8, these fits train on all outcome
 years. The rule hasn't had a forward-in-time check yet.
 
-Model 1 puts half of these nominees below a 0.35% starting chance and 90% of them below
-about 5%. About 99% are below the turning point of about 33%. For them, a higher Model 1
-score means a larger predicted uplift. Among contacted nominees, Model 1's out-of-fold
-score has a ROC-AUC of 0.873 for picking out next year's band givers. Selection-year
+Model 1 puts half of these nominees below a 0.32% starting chance and 90% of them below
+about 4.7%. About 99% are below the turning point for their fold, and for them a higher
+Model 1 score means a larger predicted uplift. The odds ratios in the first table put those
+turning points at about 26% to 36%. Among contacted nominees, Model 1's out-of-fold
+score has a ROC-AUC of 0.870 for picking out next year's band givers. Selection-year
 giving alone scores 0.825, and so does the tier. So Model 1 ranks likely band givers
 better than giving level does, inside the nominee pool too. That checks who gives, and
 it says nothing direct about who responds to contact.
 
 The table of predicted and observed band givers by tier compares the rule's predicted
-gains with the observed ones. They come out in the right order, 0.08, 2.86, and 17.64
+gains with the observed ones. They come out in the right order, 0.08, 3.10, and 18.29
 points predicted, compared with 0.91, 4.14, and 19.51 observed. But Model 1's score
 tracks selection-year giving. This order mostly repeats what the tiers already show. The
 real test is within each tier, and the within-tier table splits each tier at its median
-Model 1 score. In the top tier, the higher-scored half gained 28.82 points from contact,
-with an interval of 7.17 to 41.83 points. The lower half gained 6.24 points, with an
-interval of −7.64 to 15.42 points. In the middle tier the halves gained 5.69 and 2.39
+Model 1 score. In the top tier, the higher-scored half gained 29.95 points from contact,
+with an interval of 8.86 to 42.67 points. The lower half gained 5.11 points, with an
+interval of −8.99 to 14.23 points. In the middle tier the halves gained 5.77 and 2.36
 points. The direction fits the rule, but the intervals overlap. The trial is too small
 to confirm it.
 
-The predicted counts also run low. The rule predicts 74 band givers among contacted
+The predicted counts also run low. The rule predicts 77 band givers among contacted
 nominees, where 85 occurred. For held-out nominees it predicts 7, and 8 occurred. The
 clear miss is in the lowest tier. There the rule predicts about 0.6 band givers among
-contacted nominees, and 5 occurred, about nine times as many. Either Model 1 underrates
+contacted nominees, and 5 occurred, more than eight times as many. Either Model 1 underrates
 these nominees or contact helps them more than one odds ratio implies. The top tier
 fits. So the rule is a reasonable guide to the order of the tiers and a rough guide to
 counts.
@@ -1341,7 +1342,7 @@ different contact effects, then averages them. Unlike the random-forest ranking 
 for later work, it estimates the effect of contact rather than the chance of giving. Its
 average effect is 5.1 points, with a standard error of 1.1 points, close to the 5.4-point
 headline. Its calibration test finds that effects differ among nominees, with a
-coefficient of 0.99 and a one-sided p-value of 0.005. The projection onto the tiers puts
+coefficient of 1.01 and a one-sided p-value of 0.004. The projection onto the tiers puts
 the top tier's effect about 19 points higher than the lowest tier's.
 
 The analysis plan's power check found that, with 8 held-out events, a forest never
@@ -1357,7 +1358,7 @@ X <- adopted |>
 forest <- grf::causal_forest(X, Y = adopted$y, W = adopted$contacted,
                              W.hat = rep(94 / 125, nrow(X)),
                              clusters = as.integer(factor(adopted$constituent_id)),
-                             num.trees = 4000, seed = 2026)
+                             num.trees = 4000, seed = seed_val)
 grf::average_treatment_effect(forest)
 grf::test_calibration(forest)
 grf::best_linear_projection(forest, A = model.matrix(~ tier, adopted)[, -1])
