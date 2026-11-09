@@ -1415,12 +1415,3 @@ and listed the values each section had to reproduce. Rex approved the plan befor
 code existed. Claude Code wrote the R code and drafted the prose. It also ran groups of
 AI agents in parallel. Some rewrote the prose, and others compared each draft with the
 run output and the data dictionary.
-
-Claude Code read every number from this report's own analysis in printed chunk output
-before typing it. After each round of changes, the whole report ran from start to finish
-and rendered with Quarto, and a script compared the new tables with the previous run's.
-Independent verifier agents checked the revisions, and Claude Code rechecked their
-findings in R before fixing anything. A rerun with ten other fold seeds showed which
-cross-validation results depend on the split. The prose passes the Vale linter with the
-Microsoft and ai-tells styles. Claude Code didn't recheck the figures credited to the
-analysis plan. Rex reviewed the drafts and edited the report directly.
