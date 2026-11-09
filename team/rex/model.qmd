@@ -1,0 +1,1407 @@
+---
+title: "PBS Modeling"
+subtitle: "Exploring models to predict potential donors for PBS Utah"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    toc-location: left
+    toc-title: "Contents"
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show the code"
+execute:
+  warning: true
+  message: false
+---
+
+# Executive summary
+
+PBS Utah's development team needs to know which previous donors are most likely to give
+$1,200 to $25,000 (the "band") next year. It also needs to know what an officer's contact
+adds to that chance. This report shows how to answer both questions, using
+synthetic data. Model 1 ranks donors by their chance of giving in the band without an
+officer's contact. Model 2 measures the effect of contact in a randomized cultivation
+trial, FY2022 to FY2025, that exists only in the synthetic data. According to the data
+dictionary, the cultivation and officer tables are fictional and don't describe PBS
+Utah's operations. So every figure here shows the method at work, and the
+station would need to re-estimate it on real records before using it for decisions. One cross-validation split checks both
+models, scoring every person with models that never saw that person. Sections 18 and 19
+join the models into one rule for building officer lists and test that rule with the same
+split.
+
+Band givers are rare. In FY2026, 127 of 38,350 givers (about 0.3%) gave in the band, and
+every year from FY2021 on shows a similar share. Any list of prospects must find about a
+hundred people in a pool of more than 30,000.
+
+Model 1 finds them well. For FY2026, among people officers didn't contact, its top 149
+names held 47 of the 65 band donors. Its ROC-AUC, the chance that it ranks a random band
+donor ahead of a random non-band donor, was 0.937 for that year. A simple rule based on
+this year's giving level scores 0.929 for FY2026, almost as well. At lists of 149 to 875
+names, the model and the rule find about the same number of band donors. The model puts
+band donors closer to the top of the list, which shows in its higher PR-AUC, a measure
+that rewards exactly that. In FY2026 its lead in ROC-AUC was wider among people not yet
+in the band, at 0.832 compared with 0.809 for the rule. Cross-validation by person gives
+the same picture. Pooled over all five outcome years, the out-of-fold ROC-AUC is 0.953
+for the model and 0.951 for the rule. The model's PR-AUC is 0.460, compared with 0.394
+for the rule.
+
+In the trial, officers nominated donors who gave under $1,200, and a random draw held
+some nominees back from contact. Contact raised band giving in portfolios that had
+adopted the cultivation program, which this report calls the officer program. It did the
+most for donors already close to the band. In those portfolios, 8 of 372 held-out
+nominees (about 2.2%) gave in the band the next year. Among contacted nominees, 85 of
+1,128 did (about 7.5%). The gain is 5.4 percentage points, with a 95% interval of 2.9 to
+7.4 points, or about 19 contacts per extra band donor. In portfolios that hadn't adopted
+the program, the gain was about 1 point, with an interval that includes zero. Among nominees
+who gave $600 to $1,199 in the selection year, the gain was 19.5 points, with an
+interval of 7.8 to 27.8 points. That's about 5 contacts per extra band donor. The tier
+pattern fits one odds ratio of about 4.1 (interval 1.9 to 8.8) across all tiers. Contact
+multiplies the odds of band giving by about four, which adds more points where the
+starting chance is higher. The trial is too small to test whether that multiplier
+differs by tier.
+
+In dollars, contact added about $23 per contacted nominee in the donor's own payments,
+with an interval of $1.7 to $44.1. When donor-advised fund credits count, it added about
+$49, with an interval of $22.9 to $76.0. Those credits also count toward the band.
+Without them, the gain in adopted portfolios is 3.8 points instead of 5.4. So the
+station's decision on these credits affects both the headline and the dollars.
+
+For officer lists, the models point the same way if one odds ratio holds. Under that
+assumption, contact adds the most where the starting chance is highest, up to a chance
+of about 33%. In the trial, the highest observed starting chance, the top tier's
+held-out rate, was about 9%, and Model 1 puts about 99% of nominees below 33%. So
+officers would get the most from the nominees Model 1 ranks highest among those still
+under $1,200. Cross-validation with the same split tested this rule. Out of fold, its
+predicted gains put the three tiers in the right order, but the tiers already show that.
+Within each of the top two tiers, nominees with higher Model 1 scores gained more from
+contact, though the intervals overlap. So the trial can't yet confirm that Model 1 adds
+to the tiers in choosing whom to contact. In the lowest tier, the rule predicted about
+0.6 band givers among contacted nominees, and 5 occurred.
+
+The evidence that the officer program itself raised the effect is suggestive but
+unsettled. The data record only the year each portfolio adopted the program, not what
+changed when it did. Estimates of the extra gain after adoption run from 4.3 to 7.4
+points. They rest on the unconfirmed assumption that the order of adoption was as good
+as random. In the adopted portfolios the held-out arm produced only 8 band givers, which
+leaves every Model 2 estimate wide. A larger held-out group in the next trial would
+sharpen them.
+
+# Data
+
+The analysis uses five cleaned tables from the project's data folder. Unite payments
+come from the current donor system (FY2021 on). Soft credits are giving recognized to a
+person but paid through an organization, such as a donor-advised fund. Legacy payments,
+from FY1984 to FY2020, are records from the former Team Approach system. The cultivation
+table records the randomized officer trial, and the officer portfolios table records
+when each portfolio adopted the cultivation program, which this report calls the officer
+program. The data dictionary says these two tables are fictional and don't describe PBS
+Utah's operations or results. The giving unit is the individual
+person, not the household. Fiscal years run July to June, so July 2025 falls in FY2026,
+the last complete year in the data. The analysis never joins the memberships table,
+`constituents_w_memberships`, because its giving fields run through FY2026 and would
+leak the outcome into the inputs. All data in this report are synthetic.
+
+The code uses the tidyverse, plus `car` and `ggstatsplot` for Model 1 and `estimatr`,
+`sandwich`, `lmtest`, and `marginaleffects` for Model 2. The optional causal forest in
+section 20 also needs `grf`.
+
+```{r}
+#| label: setup
+#| message: false
+library(tidyverse)
+library(car)          # masks dplyr::recode and purrr::some; neither is used here
+library(ggstatsplot)
+library(estimatr)
+library(sandwich)
+library(lmtest)
+library(marginaleffects)
+R.version.string
+packageVersion("ggstatsplot")
+packageVersion("estimatr")
+seed_val <- 1235
+set.seed(seed_val)
+
+# Paths are relative to the project root (_quarto.yml sets execute-dir: project).
+unite_payments     <- readRDS("data/r/unite_payments.rds")
+soft_credits       <- readRDS("data/r/soft_credits.rds")
+legacy             <- readRDS("data/r/team_approach_legacy_payments.rds")
+cultivation        <- readRDS("data/r/cultivation.rds")
+officer_portfolios <- readRDS("data/r/officer_portfolios.rds")
+options(knitr.kable.NA = "")  # show missing cells in tables as blank
+
+# Fiscal year (July-June) of a date: July 2025 is FY2026. Same formula as eda.qmd.
+fy <- function(date) year(date) + (month(date) >= 7)
+in_band <- function(x) x >= 1200 & x <= 25000
+```
+
+## 1. Person-year totals
+
+From FY2021 to FY2026, between 82 and 127 people a year gave in the band. Their share of
+givers ranged from 0.25% in FY2024, 82 of 32,867, to 0.37% in FY2021, 116 of 30,961
+givers. So any ranking must find about a hundred prospects in a pool of more than 30,000
+givers.
+
+The table below comes from the person-year table, the basic unit of analysis for both
+models. It has one row for each person in each fiscal year in which that person gave,
+built as in the exploratory data analysis. It combines Unite payments, soft credits, and
+legacy payments. It excludes organizations and zero or negative amounts, and it assigns
+legacy gifts to `constituent_id_1`. `total` is the person's giving for the year, and
+`credit` is the portion that came as soft credits. `own` is the person's own payments in
+Unite. `daf` is the part of the soft credits that came through a donor-advised fund, a
+giving account held at a charity that pays the gift on the donor's behalf. Model 1 uses
+`total` and `credit`. Model 2 adds `own` and `daf` for its dollar results in section 17.
+
+```{r}
+#| label: person-year
+person_year <- bind_rows(
+  unite_payments |>
+    transmute(constituent_id, fiscal_year = fy(credit_date), amount = payment_amount,
+              source = "own"),
+  soft_credits |>
+    transmute(constituent_id, fiscal_year = fy(credit_date), amount = credit_amount,
+              source = if_else(hard_credit_org_id == "SYN-ORG-DAF", "daf", "sponsor")),
+  legacy |>
+    transmute(constituent_id = constituent_id_1, fiscal_year = fy(gift_date),
+              amount = payment_amount, source = "legacy")
+) |>
+  filter(!is.na(constituent_id), !str_starts(constituent_id, "SYN-ORG"), amount > 0) |>
+  summarise(total  = sum(amount),
+            credit = sum(amount[source %in% c("daf", "sponsor")]),
+            own    = sum(amount[source == "own"]),
+            daf    = sum(amount[source == "daf"]),
+            .by = c(constituent_id, fiscal_year))
+
+person_year |>
+  filter(fiscal_year >= 2021) |>
+  summarise(givers = n(), in_band = sum(in_band(total)), .by = fiscal_year) |>
+  arrange(fiscal_year) |>
+  mutate(fiscal_year = as.character(fiscal_year)) |>
+  knitr::kable(format.args = list(big.mark = ","),
+               caption = "Givers and in-band givers per fiscal year")
+```
+
+## 2. Cross-validation folds
+
+One split of the data checks both models. Cross-validation fits a model on four fifths
+of the data and scores the remaining fifth, then repeats that for each fifth. So every
+score comes from a model that never saw the row it scores. Here the split is by person.
+Each person who ever gave goes to one of five folds at random, and all that person's
+rows stay in that fold in both models. A person's other years never help score them. In
+section 19, each nominee's Model 1 score and odds ratio come from fits that never saw
+that nominee. The table below shows the result. Each fold has 28,934 people, with 39,272
+to 40,399 person-years from FY2021 on and 746 to 847 trial nominations. Band years from
+FY2021 on vary more, from 86 to 173 per fold, because each person's band years all go to
+the same fold.
+
+```{r}
+#| label: cv-folds
+# One random fold per person, shared by both models, so no person's rows ever score themselves.
+# Radix sort and a fixed generator make the folds the same on any machine with the same data.
+RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+set.seed(2026)
+folds <- tibble(constituent_id = sort(unique(person_year$constituent_id), method = "radix")) |>
+  mutate(fold = sample(rep(1:5, length.out = n())))
+stopifnot(all(cultivation$constituent_id %in% folds$constituent_id))
+
+by_fold <- function(d, ...) d |> inner_join(folds, by = "constituent_id") |> summarise(..., .by = fold)
+fold_table <- list(count(folds, fold, name = "people"),
+                   by_fold(filter(person_year, fiscal_year >= 2021), person_years = n(),
+                           band_years = sum(in_band(total))),
+                   by_fold(cultivation, nominations = n(), adopted_nominations = sum(program_adopted))) |>
+  reduce(left_join, by = "fold")
+knitr::kable(fold_table, format.args = list(big.mark = ","), caption = "The shared five-fold split, by person")
+```
+
+# Model 1: Ranking donors
+
+Model 1 answers the first question, which of this year's givers are most likely to give
+in the band next year. For each person who gave in a fiscal year t, it estimates the
+chance of band giving in year t+1 from that person's giving history. It compares two
+rankings. One is a rule a fundraiser could run by hand. The other is a logistic
+regression, a standard statistical model that estimates the probability of a yes-or-no
+outcome. Model 1 scores both without weights, on untreated cases only. These are people
+whom cultivation, the station's officer outreach, didn't contact in year t. So the
+results show how each ranking performs among the people outreach didn't reach.
+
+A forward test and cross-validation check the rankings. The forward test trains on
+earlier years and scores a later one, the way the station would use the model in
+practice. Cross-validation then scores
+every person with a model that never saw them, which shows how much the results vary
+across groups of people. Model 1 ends with a collinearity panel, a check on whether the
+model's inputs overlap so much that no one can tell their separate effects apart.
+
+## 3. Giving history up to each year
+
+Most givers have given before, but few have ever given in the band. In FY2026, 29,549 of
+38,350 givers (about 77%) had given in an earlier year. Only 292 of the 38,350 (about
+0.8%) had given in the band in an earlier year. So prior band giving marks out a small,
+specific group, while earlier giving of any amount describes most givers. Soft-credit
+history is less common, at 2,003 of 38,350 givers (about 5.2%) in FY2026. That count is
+up from 518 in FY2021, partly because it accumulates from FY2021 on.
+
+These histories are the evidence the rankings use. Each column uses only the row's own
+year and the person's earlier giving years, legacy years included. The analysis computes
+the columns before any restriction on year t, so no later information enters.
+`yrs_band` counts in-band years so far, including the current year. `last_band_fy` is
+the most recent in-band year (0 if never). `max_before` is the highest total in any
+earlier year (0 if none). `credit_years` counts years from FY2021 on with a soft credit.
+
+```{r}
+#| label: history
+history <- person_year |>
+  arrange(constituent_id, fiscal_year) |>
+  mutate(yrs_band     = cumsum(in_band(total)),
+         last_band_fy = cummax(if_else(in_band(total), fiscal_year, 0)),
+         max_before   = lag(cummax(total), default = 0),
+         credit_years = cumsum(fiscal_year >= 2021 & credit > 0),
+         .by = constituent_id)
+
+history |>
+  filter(fiscal_year >= 2021) |>
+  summarise(rows = n(), gave_before = sum(max_before > 0), ever_in_band = sum(yrs_band > 0),
+            in_band_earlier = sum(yrs_band - in_band(total) > 0),
+            any_credit_years = sum(credit_years > 0), .by = fiscal_year) |>
+  arrange(fiscal_year) |>
+  mutate(fiscal_year = as.character(fiscal_year)) |>
+  knitr::kable(format.args = list(big.mark = ","),
+               caption = "History columns on the FY2021-FY2026 rows")
+```
+
+## 4. Panel
+
+The modeling panel pairs each person who gave in a year t from FY2021 to FY2025 with the
+outcome year t+1. The outcome is the following year's total (0 if no gift). Its only use
+is to define `y`, which is 1 when that total is in the band (a "positive"). The inputs
+are this year's and the previous year's totals (0 if no gift), the giving `level`, the
+history columns from section 3, and `yrs_since_band`. The giving `level` has five levels
+split at $250, $600, $1,200, and $25,000. `yrs_since_band` is the years since the last
+in-band year, capped at 10, with 10 also meaning never. Cultivation records add
+`contacted` and `holdout` for year t (a missing record counts as neither). In the model
+fits, each held-out row, selected for outreach but withheld from contact at random, has a
+weight of 125/31. Because training leaves out contacted rows, the weights let the 31
+held-out nominees in a stratum represent all 125. Scoring ignores them, and later work
+will add weighted scoring.
+
+Model 1 fits and tests its models only on `untreated` rows, those not contacted in year
+t, and the table below shows why that matters. For outcome year FY2026, untreated rows
+are 32,221 of 32,972 (about 98%) but hold only 65 of the 119 positives (about 55%).
+Contacted people account for a disproportionate share of next-year band givers, and
+Model 2 measures what the contact itself adds. Among untreated rows, positives are
+scarce, from 45 of 32,115 (about 0.14%) in FY2025 to 100 of 30,961 (about 0.32%) in
+FY2022. FY2022 is the one outcome year with no contacted rows.
+
+```{r}
+#| label: panel
+by_year <- c("constituent_id", "fiscal_year")
+panel <- history |>
+  filter(between(fiscal_year, 2021, 2025)) |>
+  left_join(person_year |> transmute(constituent_id, fiscal_year = fiscal_year + 1, total_prev = total),
+            by = by_year) |>
+  left_join(person_year |> transmute(constituent_id, fiscal_year = fiscal_year - 1, total_next = total),
+            by = by_year) |>
+  left_join(cultivation |> transmute(constituent_id, fiscal_year = as.numeric(fiscal_year), contacted, holdout),
+            by = by_year) |>
+  mutate(total_prev = coalesce(total_prev, 0), total_next = coalesce(total_next, 0),
+         contacted = coalesce(contacted, FALSE), holdout = coalesce(holdout, FALSE),
+         outcome_fy = fiscal_year + 1,
+         y = as.integer(in_band(total_next)),
+         level = factor(case_when(total < 250 ~ "$1-249", total < 600 ~ "$250-599",
+                                  total < 1200 ~ "$600-1,199", total <= 25000 ~ "$1,200-25,000",
+                                  .default = "above $25,000"),
+                        levels = c("$1-249", "$250-599", "$600-1,199", "$1,200-25,000", "above $25,000")),
+         never_band = last_band_fy == 0,
+         yrs_since_band = if_else(never_band, 10, pmin(fiscal_year - last_band_fy, 10)),
+         w = if_else(holdout, 125 / 31, 1),
+         untreated = !contacted)
+
+panel |>
+  summarise(rows = n(), positives = sum(y), untreated_rows = sum(untreated),
+            untreated_positives = sum(y[untreated]), .by = outcome_fy) |>
+  arrange(outcome_fy) |>
+  mutate(outcome_fy = as.character(outcome_fy)) |>
+  knitr::kable(format.args = list(big.mark = ","),
+               caption = "Panel rows and positives by outcome year, all rows and untreated rows")
+```
+
+## 5. Metrics
+
+The ranking measures are ROC-AUC, hits in the top k, and PR-AUC, written in plain R so
+the tie rule is explicit. ROC-AUC is the chance that a random band donor ranks higher
+than a random person who didn't reach the band, with tied scores counting as half. Hits
+in the top k counts the band donors among the k highest-scored people, for k of 149,
+658, and 875. A tie group that straddles the cut counts in proportion to how many of its
+rows fit. PR-AUC averages precision over the ranking, tie group by tie group from the
+highest score down. The six-row example below shows the tie rule at work. Two of its
+three positives share a score with non-positives. So the ROC-AUC is 0.389, or 3.5 of 9
+pairs. The top 3 hold 1.333 hits, one whole group plus a third of the next. The PR-AUC is
+0.467 on the same six rows.
+
+```{r}
+#| label: metrics
+# ROC-AUC by mid-ranks (Mann-Whitney): a tied positive/negative pair counts one half.
+roc_auc <- function(score, y) {
+  r <- rank(score)
+  n1 <- sum(y == 1)
+  n0 <- sum(y == 0)
+  (sum(r[y == 1]) - n1 * (n1 + 1) / 2) / (n1 * n0)
+}
+# Tie groups, highest score first, with where each group starts and the precision at its end.
+tie_groups <- function(score, y) {
+  tibble(score, y) |>
+    summarise(n = n(), pos = sum(y), .by = score) |>
+    arrange(desc(score)) |>
+    mutate(start = cumsum(n) - n, precision = cumsum(pos) / cumsum(n))
+}
+# Positives in the top k; the group at the cut counts in proportion to how many of its rows fit.
+hits_at <- function(score, y, k) {
+  g <- tie_groups(score, y)
+  sum(g$pos * pmin(pmax(k - g$start, 0), g$n) / g$n)
+}
+# PR-AUC: recall gained by each group times the precision at the end of the group.
+pr_auc <- function(score, y) {
+  g <- tie_groups(score, y)
+  sum(g$pos / sum(g$pos) * g$precision)
+}
+# The five numbers reported for one scorer.
+score_metrics <- function(score, y) {
+  tibble(roc_auc = roc_auc(score, y), pr_auc = pr_auc(score, y),
+         hits_149 = hits_at(score, y, 149), hits_658 = hits_at(score, y, 658),
+         hits_875 = hits_at(score, y, 875))
+}
+
+# Tie sharing on six rows, worked by hand in the text.
+toy_score <- c(3, 3, 2, 2, 2, 1)
+toy_y     <- c(1, 0, 1, 0, 0, 1)
+stopifnot(near(roc_auc(toy_score, toy_y), 3.5 / 9),
+          near(hits_at(toy_score, toy_y, 3), 4 / 3),
+          near(pr_auc(toy_score, toy_y), 14 / 30))
+tibble(roc_auc = roc_auc(toy_score, toy_y), hits_at_3 = hits_at(toy_score, toy_y, 3),
+       pr_auc = pr_auc(toy_score, toy_y)) |>
+  knitr::kable(digits = 3, caption = "The six-row example: scores 3, 3, 2, 2, 2, 1 with positives at the first, third and last")
+```
+
+## 6. Baseline rule
+
+The baseline rule is the ranking a fundraiser could run by hand, and it's the benchmark
+for the model. It sorts people first by this year's giving level, with the band itself
+on top and gifts over $25,000 just below it. Within a level it ranks people who have ever
+been in the band first, then by this year's total. On the untreated test rows the rule's
+ROC-AUC is 0.972 for outcome FY2024, 0.973 for FY2025, and 0.929 for FY2026. In FY2026
+its top 149 names hold 46.0 of the 65 band donors. The top 658 hold 53.9 and the top 875
+hold 54.7, and its PR-AUC is 0.403. This year's total alone scores 0.924 and the previous
+year's total alone 0.885. So this year's giving accounts for most of the rule's ranking
+power.
+
+```{r}
+#| label: rule
+# Factor codes run 1..5 in level order; the band (code 4) ranks highest, above $25,000 (code 5) next.
+panel <- panel |>
+  mutate(level_rank = c(1, 2, 3, 5, 4)[as.integer(level)],
+         rule = level_rank * 1e9 + (yrs_band > 0) * 1e8 + total)
+distinct(panel, level, level_rank) |> arrange(level) |> knitr::kable(caption = "level_rank by level")
+
+test <- panel |> filter(untreated, outcome_fy >= 2024) |> arrange(outcome_fy)
+test |>
+  summarise(rows = n(), positives = sum(y), score_metrics(rule, y), .by = outcome_fy) |>
+  mutate(outcome_fy = as.character(outcome_fy)) |>
+  knitr::kable(digits = 3, format.args = list(big.mark = ","),
+               caption = "The rule on untreated test rows")
+alone26 <- test |>
+  filter(outcome_fy == 2026) |>
+  summarise(rule = roc_auc(rule, y), total_alone = roc_auc(total, y),
+            total_prev_alone = roc_auc(total_prev, y))
+knitr::kable(alone26, digits = 3,
+             caption = "ROC-AUC on FY2026 untreated rows: the rule, total at t alone, total_prev alone")
+```
+
+## 7. Logistic regression
+
+The logistic regression matches the rule overall and leads it among donors not yet in
+the band. It uses eight inputs. They're the giving level, the log of this year's total,
+the log of the previous year's total, and the log of the best earlier total. The other
+four count in-band years, years since the last in-band year, the never-in-band flag, and
+soft-credit years. Each test year's model learns only from untreated rows with outcomes
+from FY2022 up to the year before, so no test year informs its own model. Held-out rows
+have weight 125/31 in the fit, and the scoring doesn't use weights.
+
+The model's ROC-AUC is 0.964 for FY2024, 0.974 for FY2025, and 0.937 for FY2026. The
+rule's is 0.972, 0.973, and 0.929 for the same years. Its PR-AUC in FY2026
+is 0.485, compared with 0.403 for the rule. Its top 149 names hold 47.0 band donors,
+compared with 46.0 for the rule. At 658 and 875 names the two are close: 52.5 and 54.6
+for the model, 53.9 and 54.7 for the rule. The model's expected count of band donors is
+about 87 for FY2024, 55 for FY2025, and 57 for FY2026, with 50, 45, and 65 observed. So
+its probabilities overstate the FY2024 count and understate FY2026. Among FY2026
+entrants, people not in the band in year t, the model's ROC-AUC is 0.832 and the rule's
+0.809 on the same rows. That group has 24 band donors in 32,137 rows. Among people never
+in the band through year t, the model scores 0.780 and the rule 0.749, on 18 band donors
+in 32,008 rows. The model's edge over the rule is larger in these two groups than in the
+full test set, and these are the groups new band donors come from.
+
+```{r}
+#| label: glm
+# glm finds `w` in `data`. Only the expected non-integer-successes warning is muffled.
+quiet_glm <- function(formula, data) {
+  withCallingHandlers(
+    glm(formula, family = binomial, data = data, weights = w),
+    warning = \(cnd) if (grepl("non-integer #successes", conditionMessage(cnd))) invokeRestart("muffleWarning"))
+}
+form <- y ~ level + log1p(total) + log1p(total_prev) + log1p(max_before) +
+  yrs_band + yrs_since_band + never_band + credit_years
+
+# One fit per test year, trained on untreated rows with outcome FY2022 up to the year before.
+fits <- map(set_names(2024:2026, paste0("FY", 2024:2026)),
+            \(yr) quiet_glm(form, filter(panel, untreated, between(outcome_fy, 2022, yr - 1))))
+test <- test |>
+  mutate(p = predict(fits[[paste0("FY", first(outcome_fy))]], pick(everything()), type = "response"),
+         .by = outcome_fy)
+
+results <- bind_rows(
+  rule = summarise(test, rows = n(), observed = sum(y), score_metrics(rule, y), .by = outcome_fy),
+  glm  = summarise(test, rows = n(), observed = sum(y), score_metrics(p, y), expected = sum(p),
+                   .by = outcome_fy),
+  .id = "scorer")
+results |>
+  mutate(outcome_fy = as.character(outcome_fy)) |>
+  knitr::kable(digits = 3, format.args = list(big.mark = ","),
+               caption = "Rule and glm on untreated test rows; expected = sum of the glm probabilities")
+
+final  <- fits$FY2026   # trained on outcome FY2022-FY2025
+test26 <- filter(test, outcome_fy == 2026)
+subgroups <- bind_rows(entrants = filter(test26, !in_band(total)),
+                       never_in_band = filter(test26, never_band), .id = "group") |>
+  summarise(rows = n(), positives = sum(y), rule = roc_auc(rule, y), glm = roc_auc(p, y), .by = group)
+knitr::kable(subgroups, digits = 3, format.args = list(big.mark = ","),
+             caption = "FY2026 untreated rows not in band at t (entrants) and never in band up to t")
+```
+
+## 8. Cross-validation of the ranking
+
+Cross-validation agrees with the forward test on ROC-AUC. Each fold's model learns from
+the untreated rows of the other four folds, across all five outcome years, and then
+scores its own fold. The rule has nothing to learn. It scores the same rows as before.
+In this split, the model's out-of-fold ROC-AUC runs from 0.934 to 0.969 across the five
+folds. The rule's runs from 0.922 to 0.974 on the same folds. Pooled over all five
+outcome years, they're 0.953 and 0.951. On that measure the two are close. The
+difference shows at the top of the list. The model's PR-AUC is higher than the rule's in
+each outcome year of this split. Pooled over the five years, it's 0.460, compared with
+0.394 for the rule. Both put about the same number of band donors in their top 149 names
+each year.
+
+On the three test years that the forward test also scores, the cross-validated ROC-AUC
+is within 0.003 of the forward test, as the last table shows. Its PR-AUC differs more.
+It's higher than the forward test's by 0.070 in FY2024 and by 0.034 in FY2025, and lower
+by 0.016 in FY2026, as the table shows. Cross-validation trains on more rows and on
+later years. So the forward test remains the better guide to how the model would perform
+in use. The out-of-fold model expects 337 band donors over the five years, and 332
+occurred, which is close by construction for a logistic fit. The yearly counts are the
+real calibration check, and they miss in both directions. In FY2022 the model expected
+78 band donors and 100 occurred, and in FY2024 it expected 73 and 50 occurred. The
+model's inputs, all drawn from giving history, don't capture swings in band giving from
+year to year. The last column of the first table shows each fold's coefficient for the
+never-in-band flag, which section 9 returns to.
+
+```{r}
+#| label: cv-model1
+# Each fold's model learns from the untreated rows of the other four folds, all outcome years.
+panel_cv <- inner_join(panel, folds, by = "constituent_id")
+cv_fits  <- map(1:5, \(k) quiet_glm(form, filter(panel_cv, untreated, fold != k)))
+panel_cv <- panel_cv |>
+  mutate(p_cv = predict(cv_fits[[first(fold)]], pick(everything()), type = "response"), .by = fold)
+cv_test  <- filter(panel_cv, untreated)
+
+cv_by_fold <- cv_test |>
+  summarise(rows = n(), positives = sum(y), rule = roc_auc(rule, y), glm = roc_auc(p_cv, y), .by = fold) |>
+  arrange(fold) |>
+  mutate(never_band_coef = map_dbl(cv_fits, \(f) coef(f)[["never_bandTRUE"]]))
+knitr::kable(cv_by_fold, digits = 3, format.args = list(big.mark = ","),
+             caption = "Out-of-fold ROC-AUC by fold (untreated rows, outcome FY2022-FY2026) and each fold's never_band coefficient")
+
+cv_results <- bind_rows(
+  rule = summarise(cv_test, rows = n(), observed = sum(y), score_metrics(rule, y), .by = outcome_fy),
+  glm  = summarise(cv_test, rows = n(), observed = sum(y), score_metrics(p_cv, y), expected = sum(p_cv),
+                   .by = outcome_fy),
+  .id = "scorer") |>
+  arrange(desc(scorer), outcome_fy)
+knitr::kable(cv_results, digits = 3, format.args = list(big.mark = ","),
+             caption = "Out-of-fold results by outcome year; expected = sum of glm probabilities")
+
+cv_pooled <- summarise(cv_test, rule_roc_auc = roc_auc(rule, y), glm_roc_auc = roc_auc(p_cv, y),
+                       rule_pr_auc = pr_auc(rule, y), glm_pr_auc = pr_auc(p_cv, y),
+                       observed = sum(y), expected = sum(p_cv))
+knitr::kable(cv_pooled, digits = 3, format.args = list(big.mark = ","),
+             caption = "Out-of-fold results pooled over all five outcome years")
+
+results |>
+  filter(scorer == "glm") |>
+  select(outcome_fy, forward_roc_auc = roc_auc, forward_pr_auc = pr_auc) |>
+  left_join(filter(cv_results, scorer == "glm") |>
+              select(outcome_fy, cv_roc_auc = roc_auc, cv_pr_auc = pr_auc), by = "outcome_fy") |>
+  knitr::kable(digits = 3, caption = "glm on the same test years: forward test and cross-validation")
+```
+
+## 9. Collinearity panel
+
+The model's eight inputs overlap a great deal. That affects how to read each
+coefficient, as this section shows, but it doesn't affect the ranking. The panel uses the
+final model's training rows, `train_all`, and a subset of them. The subset keeps the rows
+with this year's total at $250 or more, or with a past year in the band. It holds 246 of
+the 267 band donors in `train_all` on 7,589 of its 126,194 rows (about 6%). The check
+below confirms that each row set gives exactly eight numeric columns, that every value
+is present, and that every column varies, before any plot.
+
+```{r}
+#| label: corr-data
+train_all <- panel |> filter(untreated, between(outcome_fy, 2022, 2025))   # the final model's rows
+stopifnot(nrow(final$model) == nrow(train_all))
+train_sub <- train_all |> filter(total >= 250 | yrs_band > 0)
+features <- c("level", "log1p(total)", "log1p(total_prev)", "log1p(max_before)",
+              "yrs_band", "yrs_since_band", "never_band", "credit_years")
+# Exactly the eight features as numbers, in model order; ggcorrmat drops non-numeric columns silently.
+feature_frame <- function(d) {
+  out <- data.frame(as.integer(d$level), log1p(d$total), log1p(d$total_prev), log1p(d$max_before),
+                    d$yrs_band, d$yrs_since_band, as.integer(d$never_band), d$credit_years) |>
+    set_names(features)
+  stopifnot(ncol(out) == 8, all(map_lgl(out, is.numeric)), !anyNA(out), all(map_dbl(out, sd) > 0))
+  out
+}
+feat_all <- feature_frame(train_all)
+feat_sub <- feature_frame(train_sub)
+tibble(rows = c("train_all", "total >= 250 or yrs_band > 0"),
+       n = c(nrow(train_all), nrow(train_sub)), positives = c(sum(train_all$y), sum(train_sub$y))) |>
+  knitr::kable(format.args = list(big.mark = ","), caption = "The two row sets")
+```
+
+Each matrix shows Spearman rank correlations, which measure whether two inputs order
+people the same way. On all training rows, the correlation between the previous year's
+total and the best earlier total is 0.78, the strongest link among the three totals.
+`yrs_band`, `yrs_since_band`, and `never_band` are near-copies of one another, at 0.93 or
+more in absolute value. In the subset, the level and this year's total correlate at
+0.84, and so do the two totals from earlier years. The plot marks no cell, because the
+p-values the function would report assume independent rows. These rows are
+person-years, and the same people repeat across years.
+
+```{r}
+#| label: corr-plots
+#| fig-width: 8
+#| fig-height: 7
+corr_plot <- function(feat, what) {
+  ggstatsplot::ggcorrmat(
+    feat, cor.vars.names = features, matrix.type = "full",
+    type = "nonparametric",   # lowercase: Spearman; any other spelling silently gives Pearson
+    sig.level = 1, pch = 1,   # no cell marked, no automatic significance caption
+    colors = c("#e34948", "#f0efec", "#2a78d6"),
+    ggtheme = theme_minimal(),
+    title = sprintf("Spearman correlation, %s\n%s person-years", what, format(nrow(feat), big.mark = ",")),
+    caption = "p-values are not valid here: rows are person-years and people repeat across years.")
+}
+corr_all <- corr_plot(feat_all, "all training rows")
+corr_sub <- corr_plot(feat_sub, "rows with total >= 250 or yrs_band > 0")
+corr_all
+corr_sub
+```
+
+The same correlations from base R give exact values, because the plot function returns
+only a picture. The last line confirms that `never_band` is exactly `yrs_band` equal to
+zero.
+
+```{r}
+#| label: corr-check
+rho_all <- cor(feat_all, method = "spearman")
+rho_sub <- cor(feat_sub, method = "spearman")
+knitr::kable(rho_all, digits = 2, caption = "Spearman correlations, train_all (base R)")
+knitr::kable(rho_sub, digits = 2, caption = "Spearman correlations, the subset")
+all(train_all$never_band == (train_all$yrs_band == 0))
+```
+
+The generalized variance inflation factor (GVIF) says how much overlap with the other
+inputs inflates the variance of each coefficient. The last column puts it on the
+standard-error scale. The GVIF is largest for `yrs_since_band` at 30.9 and `never_band`
+at 22.9. Their standard errors are 5.6 and 4.8 times larger than they'd be without the
+overlap. That's the expected result: `never_band` is a fixed function of `yrs_band`, and
+`yrs_since_band` takes the value 10 on the same rows.
+
+```{r}
+#| label: vif
+gvif <- car::vif(final)   # a matrix: level has Df 4
+knitr::kable(gvif, digits = 1, caption = "Generalized VIF, final model")
+```
+
+The share-left matrix shows what happens to a feature's coefficient when one more
+feature joins the model. Each cell is the row feature's coefficient with the column
+feature added, divided by its coefficient when fitted alone, so 1 means unchanged and 0
+means fully absorbed. Adding the level leaves 16% of the coefficient this year's total
+has on its own. Adding the best earlier total leaves 45% of the previous year's total's
+coefficient. In the full model (the last column) each of the seven coefficients keeps
+less than a fifth of its standalone value, and `yrs_band` changes sign. The table below
+repeats the figure's values.
+
+```{r}
+#| label: share-left
+#| fig-width: 8
+#| fig-height: 5
+coef_name <- function(f) if_else(f == "never_band", "never_bandTRUE", f)
+coef_of <- function(rhs, f) coef(quiet_glm(reformulate(rhs, "y"), train_all))[[coef_name(f)]]
+rows  <- features[-1]
+alone <- set_names(map_dbl(rows, \(f) coef_of(f, f)), rows)
+share <- expand_grid(feature = rows, added = c(features, "all others")) |>
+  mutate(with = map2_dbl(feature, added, \(f, a) {
+           if (a == f) NA_real_ else if (a == "all others") coef(final)[[coef_name(f)]] else coef_of(c(f, a), f)
+         }),
+         share = with / alone[feature])
+share_plot <- share |>
+  mutate(feature = factor(feature, rev(rows)), added = factor(added, c(features, "all others"))) |>
+  ggplot(aes(added, feature, fill = share)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = if_else(is.na(share), "", sprintf("%.2f", share))), size = 3.2) +
+  scale_fill_gradient2(low = "#e34948", mid = "#f0efec", high = "#2a78d6", midpoint = 1, na.value = "white") +
+  labs(x = "feature added", y = "coefficient of", fill = "share left",
+       title = "Share of each feature's own coefficient left after adding one feature") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+share_plot
+share |>
+  select(feature, added, share) |>
+  pivot_wider(names_from = added, values_from = share) |>
+  knitr::kable(digits = 2, caption = "Share left, the figure's values (blank = same feature)")
+```
+
+The same formula fitted on three training windows shows which coefficients depend on the
+years used. As the window grows from FY2022-FY2023 to FY2022-FY2025, the coefficient of
+`never_band` runs from 1.69 to 0.72 to −0.78. `yrs_since_band` moves from −0.46 to
+−0.13. The coefficients of the three totals change by about 0.2 or less. That pattern,
+where overlapping inputs trade weight from one window to the next, is consistent with
+collinearity. The cross-validation fits in section 8 show the same instability across
+groups of people. Across the five folds, the coefficient of `never_band` runs from −0.75
+to 0.24. Its sign depends on which people the model sees.
+
+```{r}
+#| label: windows
+windows <- c(FY2024 = "FY2022-FY2023", FY2025 = "FY2022-FY2024", FY2026 = "FY2022-FY2025")
+map(fits, coef) |> set_names(windows) |> as_tibble() |>
+  mutate(term = names(coef(final)), .before = 1) |>
+  knitr::kable(digits = 2, caption = "Coefficients by training window (outcome years): the three fits from section 7")
+```
+
+The drop-one table refits the model on `train_all` without each term and rescores the
+FY2026 untreated rows. Collinearity doesn't hurt the ranking. Dropping a term other than
+the level moves the overall ROC-AUC by at most about 0.002 from the full model's score
+of 0.937 overall. Each moves the top-658 hits by less than one donor. Dropping the level
+costs the most. The ROC-AUC falls to 0.928 overall, 0.807 for entrants, and
+0.744 for people never in the band, with 52.0 hits in the top 658. Collinearity hurts
+only the reading of single coefficients, so Model 1 doesn't interpret any coefficient on
+its own. A correlation between two inputs can't identify a confounder either.
+Identifying one needs a causal question, about what the station would change and for
+whom, which Model 1 doesn't ask. Model 1's value lies in its ranking. The next part asks
+the causal question about one thing the station controls directly, an officer's
+contact, and answers it with a randomized trial.
+
+```{r}
+#| label: drop-one
+entrants <- filter(test26, !in_band(total))
+never    <- filter(test26, never_band)
+score_fit <- function(fit) {
+  p <- \(d) predict(fit, d, type = "response")
+  tibble(everyone = roc_auc(p(test26), test26$y), entrants = roc_auc(p(entrants), entrants$y),
+         never_in_band = roc_auc(p(never), never$y), hits_658 = hits_at(p(test26), test26$y, 658))
+}
+drop_one <- c(list(`all features` = final),
+              set_names(map(features, \(f) quiet_glm(reformulate(setdiff(features, f), "y"), train_all)),
+                        paste("without", features))) |>
+  map(score_fit) |> list_rbind(names_to = "model")
+knitr::kable(drop_one, digits = 3,
+             caption = "FY2026 untreated rows: ROC-AUC and top-658 hits after dropping one term")
+```
+
+# Model 2: What officer contact adds
+
+Model 1 ranks donors by what they're likely to do on their own. Model 2 measures what
+changes when an officer contacts them. For a donor an officer nominated after a year of
+giving under $1,200, it estimates how much contact raises the chance of band giving in
+the next fiscal year.
+This is a treatment effect. The treatment is the contact, and the effect is the change
+in the chance of band giving.
+
+The evidence comes from the cultivation trial alone. In each year from FY2022 to FY2025,
+each of eight officer portfolios nominated 125 donors who gave under $1,200. Within each
+portfolio and year (a "stratum"), a random draw sent 94 of the 125 to an officer for
+contact and held out the other 31. Because the draw was random, the held-out donors show
+what the contacted donors would have done without contact. The outcome is band giving
+in the year after selection, FY2023 to FY2026.
+
+Model 2 leaves the campaign tables out. From FY2023 on, everyone who gave in a year
+appears on that year's campaign lists, and a campaign "response" means a payment. So a
+campaign list can't separate the effect of contact from the fact of giving.
+
+The analysis plan left two design choices open. The first was whether to estimate
+effects that differ by donor (heterogeneous effects) or to use fixed effects. Fixed
+effects are indicator variables for each group. With them, the model compares people
+only within the same group. With one institution, the useful groups are strata, people,
+years, and portfolios. The trial randomized within strata, so stratum (portfolio-year)
+fixed effects are the design's own estimator, and Model 2 uses them throughout. Person
+fixed effects give a biased answer here, as section 15 shows. Year and portfolio fixed
+effects answer a different question, whether the officer program changed the effect,
+and section 16 covers them. So Model 2 does both. It uses stratum fixed effects for the
+average effect and a small model of effects by giving tier.
+
+The second choice was whether to add a causal tree or forest. These are machine-learning
+methods that search the data for groups with larger or smaller effects. Model 2 treats a
+forest as an optional check and leaves out the causal tree. The adopted rows hold
+only 8 held-out band givers. A tree's leaves would hold 0 to 3 of them. Its splits would
+be mostly noise. A three-tier table and one odds ratio capture the differences the data
+can support, as sections 11 to 14 show. Section 19 then checks Model 2's predictions
+with the cross-validation split from section 2.
+
+## 10. Trial rows
+
+The trial table has one row for each nomination. There are 4,000 rows, from 8
+portfolios times 4 selection years times 125 nominees. Each row holds the person's
+giving in the selection year and in the next year. `y` is 1 when the next year's total
+is in the band. `tier` groups nominees by selection-year giving at $1 to $249, $250 to
+$599, and $600 to $1,199. One nominee gave nothing in the selection year and belongs to
+the lowest tier. The analysis assumes officers chose nominees from a completed year of
+giving and made contact afterward. The cultivation table has no dates to confirm that.
+
+Portfolios joined the officer program in pairs. P01 and P02 adopted it in FY2023, P03
+and P04 in FY2024, and P05 and P06 in FY2025. P07 adopted it in FY2026, after the last
+selection year, and P08 never did. `program_adopted` marks the 12 strata (1,500 rows)
+where the portfolio had adopted the program. The headline uses those rows, as the
+analysis plan decided. Section 16 uses all 4,000 rows to examine what adoption changed.
+
+The checks below confirm the design. Each of the 32 strata has 125 rows, 94 of them
+contacted, and no nominee gave $1,200 or more in the selection year (the maximum is
+$1,080).
+
+```{r}
+#| label: trial
+trial <- cultivation |>
+  left_join(person_year |> select(constituent_id, fiscal_year, sel_total = total, sel_own = own),
+            by = c("constituent_id", "fiscal_year")) |>
+  left_join(person_year |>
+              transmute(constituent_id, fiscal_year = fiscal_year - 1, next_total = total,
+                        next_own = own, next_daf = daf),
+            by = c("constituent_id", "fiscal_year")) |>
+  left_join(person_year |>
+              transmute(constituent_id, fiscal_year = fiscal_year + 1, prev_total = total,
+                        prev_own = own),
+            by = c("constituent_id", "fiscal_year")) |>
+  mutate(across(c(sel_total, sel_own, next_total, next_own, next_daf, prev_total, prev_own),
+                \(v) coalesce(v, 0)),
+         y = as.integer(in_band(next_total)),
+         contacted = as.integer(contacted),
+         tier = factor(case_when(sel_total < 250 ~ "$1-249", sel_total < 600 ~ "$250-599",
+                                 .default = "$600-1,199")),
+         portfolio_year = paste(portfolio_id, fiscal_year))
+adopted <- filter(trial, program_adopted)
+
+trial |>
+  summarise(rows = n(), contacted = sum(contacted), .by = portfolio_year) |>
+  count(rows, contacted, name = "strata") |>
+  knitr::kable(caption = "Rows and contacted rows per stratum")
+c(rows = nrow(trial), adopted_rows = nrow(adopted), max_selection_total = max(trial$sel_total))
+```
+
+## 11. Tier table
+
+Among held-out nominees, 8 of 372 (about 2.2%) gave in the band the next year. Among
+contacted nominees, 85 of 1,128 (about 7.5%) did. So contact added 5.4 points to band
+giving overall, with a 95% interval of 2.9 to 7.4 points. That's about 19 contacts per
+extra band donor. The effect is larger at higher selection-year giving. It's 0.9 points
+in the lowest tier and 4.1 in the middle tier. In the top tier, $600 to $1,199, it's
+19.5 points (7.8 to 27.8), and about 5 contacts yield one extra band donor. Only the top
+tier and the overall effect have intervals that exclude zero. The held-out arm has just
+8 band givers in all, and none of them in the lowest tier. Within this trial, officer
+contact produced the most band donors per contact among donors already giving $600 to
+$1,199.
+
+The table below is the headline table. For each tier it shows the share of held-out and
+contacted nominees who gave in the band the next year, and the difference in percentage
+points. The 95% interval uses the Newcombe method, which combines a Wilson interval for
+each share and behaves well when a share is near 0, as here. The last two columns turn
+the effect into contacts per extra band donor, 100 divided by the effect.
+
+```{r}
+#| label: tier-table
+# Wilson interval for one share, and Newcombe's interval for a difference of two shares
+wilson <- function(events, n, z = qnorm(0.975)) {
+  p <- events / n
+  centre <- (p + z^2 / (2 * n)) / (1 + z^2 / n)
+  half <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / (1 + z^2 / n)
+  c(centre - half, centre + half)
+}
+newcombe <- function(e1, n1, e0, n0) {
+  p1 <- e1 / n1; p0 <- e0 / n0
+  w1 <- wilson(e1, n1); w0 <- wilson(e0, n0)
+  c(p1 - p0 - sqrt((p1 - w1[1])^2 + (w0[2] - p0)^2),
+    p1 - p0 + sqrt((w1[2] - p1)^2 + (p0 - w0[1])^2))
+}
+
+tier_table <- bind_rows(adopted, mutate(adopted, tier = "All")) |>
+  summarise(held_events = sum(y[contacted == 0]), held_n = sum(contacted == 0),
+            contacted_events = sum(y[contacted == 1]), contacted_n = sum(contacted == 1),
+            .by = tier) |>
+  rowwise() |>
+  mutate(effect = 100 * (contacted_events / contacted_n - held_events / held_n),
+         low = 100 * newcombe(contacted_events, contacted_n, held_events, held_n)[1],
+         high = 100 * newcombe(contacted_events, contacted_n, held_events, held_n)[2]) |>
+  ungroup() |>
+  mutate(contacts_per_donor = 100 / effect,
+         contacts_range = paste(round(100 / high, 1), "to", if_else(low > 0, as.character(round(100 / low, 1)), "no upper limit"))) |>
+  arrange(tier)
+
+tier_table |>
+  mutate(held_out = paste0(held_events, " / ", held_n), contacted = paste0(contacted_events, " / ", contacted_n)) |>
+  select(tier, held_out, contacted, effect, low, high, contacts_per_donor, contacts_range) |>
+  knitr::kable(digits = 1, caption = "Band givers next year by tier, adopted strata (effect in points)")
+```
+
+## 12. Headline effect
+
+A regression confirms the headline. Each stratum splits 94 and 31 in the same way, so an
+estimate with stratum fixed effects equals the simple difference in shares. It's 5.38
+points, with an interval of 3.23 to 7.54 points. The model is a linear probability
+model, a linear regression on a 0 or 1 outcome, so the coefficient is a change in
+probability. It clusters standard errors by person, to account for people nominated more
+than once. It uses the CR2 correction, which removes the downward bias that clustered
+standard errors have in small data sets.
+
+A randomization test gives the same answer without a model. It reports how often a
+random 94-and-31 split within each stratum would give a difference this large if contact
+did nothing. Under that null hypothesis, the number of band givers in each stratum's
+held-out group follows a hypergeometric distribution. That's the count from drawing
+without replacement, and the strata add up by convolution, the rule for adding up
+independent counts. The exact two-sided p-value is about 0.0002, so a difference this
+large would arise in about 2 of 10,000 random splits if contact did nothing.
+
+```{r}
+#| label: headline
+# se_type is written out because the default differs across estimatr versions.
+headline <- lm_robust(y ~ contacted, data = adopted, fixed_effects = ~portfolio_year,
+                      clusters = constituent_id, se_type = "CR2")
+tidy(headline) |> select(term, estimate, std.error, conf.low, conf.high, p.value) |>
+  knitr::kable(digits = 4, caption = "Linear probability model with stratum fixed effects (CR2)")
+
+# Exact randomization p-value: each stratum's held-out band count is hypergeometric under
+# the null of no effect, so the total is their convolution.
+strata <- adopted |> summarise(N = n(), K = sum(y), n_held = sum(contacted == 0), .by = portfolio_year)
+null_dist <- strata |>
+  pmap(\(portfolio_year, N, K, n_held) dhyper(0:n_held, K, N - K, n_held)) |>
+  reduce(\(a, b) convolve(a, rev(b), type = "open"))
+held_count <- seq_along(null_dist) - 1
+n1 <- sum(adopted$contacted == 1); n0 <- sum(adopted$contacted == 0)
+effect_if <- function(held) (sum(adopted$y) - held) / n1 - held / n0
+observed <- effect_if(sum(adopted$y[adopted$contacted == 0]))
+randomization_p <- sum(null_dist[abs(effect_if(held_count)) >= abs(observed) - 1e-12])
+c(effect_points = 100 * observed, randomization_p = randomization_p)
+```
+
+## 13. One odds ratio for all tiers
+
+One odds ratio explains the tier pattern. The tier table suggests the effect is larger
+where the held-out share is higher. One simple explanation is that contact multiplies a
+donor's odds of band giving by the same factor in every tier. Odds are the
+chance of an event divided by the chance of no event. The same multiplier adds more
+percentage points to a larger starting chance, so one odds ratio would produce larger
+point effects in higher tiers.
+
+A logistic regression with contact, tier, and stratum fixed effects estimates that
+multiplier. Contact multiplies the odds of band giving by a factor of 4.1, with an
+interval of 1.9 to 8.8 on the same scale. The interval accounts for people nominated
+more than once. A Poisson model gives the risk ratio, the ratio of the two chances, as a
+check. It's 3.4, with an interval of 1.7 to 6.8 on that scale.
+
+In the top tier, two held-out nominees gave about $35,000 and $39,000 the next year,
+over the band's $25,000 cap. If the label were "$1,200 or more" with no upper cap, both
+would count as band givers. The odds ratio would then be 3.2 (1.6 to 6.5) instead of
+4.1, as the sensitivity row shows. The band label keeps its cap, as the analysis plan
+decided.
+
+The second table turns the odds ratio back into points within each tier. The results
+are 0.6, 4.8, and 19.5 points, close to the raw tier table's 0.9, 4.1, and 19.5 points.
+So one odds ratio fits the tier pattern well. Its intervals are narrower than the raw
+table's because the model borrows strength across tiers. For the top tier, the model's
+interval is 11.5 to 27.5 points, compared with 7.8 to 27.8 in the raw table. That
+borrowing rests on the constant odds ratio assumption, which section 14 tests. Section
+19 refits this model five times, each time without one fold of people. In this split the
+odds ratio ranges from 3.62 to 4.85 across those refits, well over 1 each time. With only
+8 held-out band givers, though, its size moves noticeably with the nominees left out.
+
+```{r}
+#| label: odds-ratio
+or_fit <- glm(y ~ contacted + tier + factor(portfolio_year), family = binomial, data = adopted)
+# type = "HC1" is written out because vcovCL defaults to HC0 for a glm fit.
+or_vcov <- vcovCL(or_fit, cluster = ~constituent_id, type = "HC1")
+rr_fit <- glm(y ~ contacted + tier + factor(portfolio_year), family = poisson, data = adopted)
+rr_vcov <- vcovCL(rr_fit, cluster = ~constituent_id, type = "HC1")
+
+ratio_row <- function(fit, vcov_matrix, label) {
+  ct <- coeftest(fit, vcov. = vcov_matrix)["contacted", ]
+  tibble(ratio = label, estimate = exp(ct[[1]]),
+         low = exp(ct[[1]] - qnorm(0.975) * ct[[2]]), high = exp(ct[[1]] + qnorm(0.975) * ct[[2]]))
+}
+# Sensitivity: label "$1,200 or more" with no $25,000 upper cap
+nocap_fit <- glm(as.integer(next_total >= 1200) ~ contacted + tier + factor(portfolio_year),
+                 family = binomial, data = adopted)
+nocap_vcov <- vcovCL(nocap_fit, cluster = ~constituent_id, type = "HC1")
+ratios <- bind_rows(ratio_row(or_fit, or_vcov, "odds ratio"), ratio_row(rr_fit, rr_vcov, "risk ratio"),
+                    ratio_row(nocap_fit, nocap_vcov, "odds ratio, no upper cap (sensitivity)"))
+knitr::kable(ratios, digits = 2, caption = "Effect of contact as a ratio (person-clustered HC1)")
+
+by_tier <- avg_comparisons(or_fit, variables = "contacted", by = "tier", vcov = or_vcov)
+overall <- avg_comparisons(or_fit, variables = "contacted", vcov = or_vcov)
+bind_rows(as_tibble(by_tier) |> select(tier, estimate, conf.low, conf.high),
+          as_tibble(overall) |> transmute(tier = "All", estimate, conf.low, conf.high)) |>
+  mutate(across(-tier, \(v) 100 * v)) |>
+  knitr::kable(digits = 1, caption = "Effect in points implied by one odds ratio")
+```
+
+## 14. Effect by tier
+
+The point effect differs by tier, but the data can't detect a difference in the odds
+ratio. Those are two different claims, and each needs its own test. The first adds a
+contact-by-tier interaction to the linear probability model and tests both interaction
+terms together. That's a Wald test, which checks both terms at once using the clustered
+covariance. The top tier's effect is 19.0 points larger than the lowest tier's, and the
+joint p-value is about 0.0002 for the two interaction terms.
+
+The second test checks whether the odds ratio differs by tier. It fits a logistic model
+with a contact-by-top-tier interaction on the two upper tiers. It leaves out the lowest
+tier, whose held-out group has no band givers and so has no estimable odds ratio. The
+ratio of the two odds ratios is 1.6 (0.3 to 7.4), and its p-value of 0.57 gives no
+evidence that the multiplier differs.
+
+So the tier differences in points are what one odds ratio predicts, and the trial is too
+small to detect anything beyond that. The interaction must appear alongside its main
+effects (`contacted * tier`). A model with `contacted:tier` alone tests the wrong thing.
+In the analysis plan's simulations it reported a difference 91.5% of the time when there
+was none.
+
+```{r}
+#| label: hte-tests
+hte_lpm <- lm_robust(y ~ contacted * tier, data = adopted, fixed_effects = ~portfolio_year,
+                     clusters = constituent_id, se_type = "CR2")
+tidy(hte_lpm) |> select(term, estimate, std.error, p.value) |>
+  knitr::kable(digits = 4, caption = "Contact-by-tier linear probability model (CR2)")
+
+# Joint Wald test that both contacted:tier terms are 0
+interaction_terms <- str_subset(names(coef(hte_lpm)), "contacted:tier")
+b <- coef(hte_lpm)[interaction_terms]
+V <- vcov(hte_lpm)[interaction_terms, interaction_terms]
+wald <- as.numeric(t(b) %*% solve(V) %*% b)
+c(wald_chi2 = wald, df = length(b), p = pchisq(wald, length(b), lower.tail = FALSE))
+
+# Ratio of odds ratios, top tier vs middle tier
+upper <- adopted |> filter(tier != "$1-249") |> mutate(top_tier = as.integer(tier == "$600-1,199"))
+or_interaction <- glm(y ~ contacted * top_tier + factor(portfolio_year), family = binomial, data = upper)
+ct <- coeftest(or_interaction, vcov. = vcovCL(or_interaction, cluster = ~constituent_id, type = "HC1"))["contacted:top_tier", ]
+ratio_of_or <- c(ratio = exp(ct[[1]]), low = exp(ct[[1]] - qnorm(0.975) * ct[[2]]),
+                 high = exp(ct[[1]] + qnorm(0.975) * ct[[2]]), p = ct[[4]])
+ratio_of_or
+```
+
+## 15. Why not person fixed effects
+
+Person fixed effects compare each person with themselves, across years when an officer
+contacted them and years when the draw held them out. That sounds appealing, but it
+fails here.
+
+First, it uses little data. Among the adopted rows, only 118 people appear in both arms,
+and only 8 of them had a different outcome in the two years. Those 8 people decide the
+estimate.
+
+Second, it has a built-in bias toward zero. A donor can return as a nominee only by
+staying under $1,200, so a renomination next year means the donor didn't give in the band
+this year. Of the 1,349 rows whose person returned as a nominee the next year, none gave
+in the band. Conditioning on renomination this way is collider bias, which builds in a
+link between the outcome and the later rows that the model then misreads.
+
+The estimate below uses only people with two or more adopted rows, because people with
+one row add nothing to a person fixed-effects estimate. That's 301 people on 668 rows.
+The estimate is 1.1 points with a standard error of about 2, well under the 5.4 from the
+randomized comparison. Model 2 reports it only to show why it uses the design-based
+estimator instead.
+
+```{r}
+#| label: person-fe
+repeat_people <- adopted |> filter(n() >= 2, .by = constituent_id)
+person_fe <- lm_robust(y ~ contacted, data = repeat_people,
+                       fixed_effects = ~constituent_id + fiscal_year,
+                       clusters = constituent_id, se_type = "CR2")
+tidy(person_fe) |> select(term, estimate, std.error, conf.low, conf.high) |>
+  knitr::kable(digits = 4, caption = "Person and year fixed effects, people with 2+ adopted rows")
+
+arms <- adopted |> summarise(arms = n_distinct(contacted), outcomes = n_distinct(y), .by = constituent_id)
+renominated <- trial |>
+  mutate(next_year = fiscal_year + 1) |>
+  semi_join(trial, by = c("constituent_id", "next_year" = "fiscal_year"))
+c(people_both_arms = sum(arms$arms == 2),
+  both_arms_outcome_varies = sum(arms$arms == 2 & arms$outcomes == 2),
+  rows_renominated_next_year = nrow(renominated), their_band_givers = sum(renominated$y))
+```
+
+## 16. Program adoption
+
+Adoption looks like it raised the contact effect, but the evidence is suggestive rather
+than settled. This section uses all 4,000 rows to test whether the contact effect grew
+once a portfolio adopted the program. Contact was random in every stratum, so each
+stratum has its own contact effect, and the section compares the effects in adopted
+strata with those in all other strata.
+
+A model with stratum fixed effects, contact, and contact times adoption separates the
+two. Before adoption, the contact effect is 1.1 points, with an interval of −0.3 to 2.5
+points. After adoption it's 4.3 points higher, with an interval of 1.7 to 6.8 points. The
+analysis plan treats this 2x2 comparison as the secondary result.
+
+Portfolios adopted in different years, and FY2025 had a much higher held-out band rate
+than other years. It was 3.6% (9 of 248) in FY2025 and 1.6% to 2.0% in the other years,
+as the second table below shows. A simple before-and-after comparison can mix up the
+program with the year. The last two tables work with the 32 stratum effects, one per
+portfolio and year. The pooled difference between adopted and other strata is 4.3
+points, matching the 2x2 model. Adding year fixed effects moves the adoption estimate to
+5.5 points. Adding portfolio and year fixed effects (two-way fixed effects) moves it to
+7.1 points. The Callaway-Sant'Anna method, which compares each adopting pair only with
+portfolios that hadn't yet adopted, gives 7.4 points.
+
+With only 8 portfolios, the right test reshuffles the adoption schedule. There are 2,520
+ways to give the eight portfolios two FY2023 slots, two FY2024 slots, two FY2025 slots,
+and two "never" slots. The randomization p-value is the share of those schedules whose
+estimate is at least as far from zero as the real one. It's 0.009 for two-way fixed
+effects, from 23 of the 2,520 schedules, and 0.029 for Callaway-Sant'Anna, from 73
+schedules. The test assumes the order in which portfolios adopted was as good as random.
+Nobody has confirmed that, so the adoption result isn't a causal estimate of the
+program.
+
+Read the 7-point estimates with care. The analysis plan's power check found that this
+design detects a true effect of 4.3 points only about 40% of the time. When a test with
+low power does pass the 0.05 threshold, its estimate is too large on average, about 1.5
+times here. So the 7-point estimates are consistent with a true effect of about 4 to 5
+points. If the order of adoption was as good as random, which nobody has confirmed, they
+suggest adoption raised the contact effect, though not by how much.
+
+```{r}
+#| label: adoption-2x2
+two_by_two <- lm_robust(y ~ contacted + contacted:program_adopted, data = trial,
+                        fixed_effects = ~portfolio_year, clusters = constituent_id, se_type = "CR2")
+tidy(two_by_two) |> select(term, estimate, std.error, conf.low, conf.high, p.value) |>
+  knitr::kable(digits = 4, caption = "Contact effect before adoption and the extra effect after (CR2)")
+trial |>
+  summarise(held_out_band_rate = 100 * mean(y[contacted == 0]), adopted_portfolios = n_distinct(portfolio_id[program_adopted]),
+            .by = fiscal_year) |>
+  knitr::kable(digits = 2, caption = "Held-out band rate (%) and adopted portfolios by selection year")
+```
+
+```{r}
+#| label: adoption-staggered
+portfolios <- levels(trial$portfolio_id)
+cohort_observed <- setNames(c(2023, 2023, 2024, 2024, 2025, 2025, Inf, Inf), portfolios)
+
+cells <- trial |>
+  summarise(adopted = first(program_adopted),
+            effect = 100 * (mean(y[contacted == 1]) - mean(y[contacted == 0])),
+            .by = c(portfolio_id, fiscal_year))
+stopifnot(all(cells$adopted == (cells$fiscal_year >= cohort_observed[as.character(cells$portfolio_id)])))
+
+effect_wide <- cells |>
+  select(portfolio_id, fiscal_year, effect) |>
+  pivot_wider(names_from = fiscal_year, values_from = effect) |>
+  column_to_rownames("portfolio_id") |>
+  as.matrix()
+effect_wide |> knitr::kable(digits = 1, caption = "Contact effect (points) by portfolio and selection year")
+
+# Two-way fixed effects on the 32 stratum effects, for a given adoption schedule
+twfe <- function(cohort) {
+  d <- mutate(cells, adopted = fiscal_year >= cohort[as.character(portfolio_id)])
+  coef(lm(effect ~ adopted + factor(portfolio_id) + factor(fiscal_year), data = d))[["adoptedTRUE"]]
+}
+# Callaway-Sant'Anna: each (adoption year g, year t) compares the change since g - 1 in the
+# adopters with the change in portfolios not yet adopted at t, then averages the six cells.
+callaway_santanna <- function(cohort) {
+  pairs <- tibble(g = c(2023, 2023, 2023, 2024, 2024, 2025), t = c(2023, 2024, 2025, 2024, 2025, 2025))
+  pmap_dbl(pairs, \(g, t) {
+    adopters <- names(cohort)[cohort == g]
+    not_yet <- names(cohort)[cohort > t]
+    now <- as.character(t); before <- as.character(g - 1)
+    mean(effect_wide[adopters, now] - effect_wide[adopters, before]) -
+      mean(effect_wide[not_yet, now] - effect_wide[not_yet, before])
+  }) |> mean()
+}
+
+estimates <- tibble(
+  model = c("pooled", "year fixed effects", "two-way fixed effects", "Callaway-Sant'Anna (not yet adopted)"),
+  estimate = c(coef(lm(effect ~ adopted, data = cells))[["adoptedTRUE"]],
+               coef(lm(effect ~ adopted + factor(fiscal_year), data = cells))[["adoptedTRUE"]],
+               twfe(cohort_observed), callaway_santanna(cohort_observed))
+)
+
+# Every way to assign two portfolios each to FY2023, FY2024, FY2025 and never: 28 x 15 x 6 = 2,520
+schedules <- list()
+for (first_pair in combn(8, 2, simplify = FALSE)) {
+  left1 <- setdiff(1:8, first_pair)
+  for (second_pair in combn(left1, 2, simplify = FALSE)) {
+    left2 <- setdiff(left1, second_pair)
+    for (third_pair in combn(left2, 2, simplify = FALSE)) {
+      cohort <- setNames(rep(Inf, 8), portfolios)
+      cohort[first_pair] <- 2023; cohort[second_pair] <- 2024; cohort[third_pair] <- 2025
+      schedules <- c(schedules, list(cohort))
+    }
+  }
+}
+reshuffled <- map(schedules, \(s) c(twfe = twfe(s), cs = callaway_santanna(s))) |> bind_rows()
+as_extreme <- c(twfe = sum(abs(reshuffled$twfe) >= abs(twfe(cohort_observed)) - 1e-9),
+                cs = sum(abs(reshuffled$cs) >= abs(callaway_santanna(cohort_observed)) - 1e-9))
+
+estimates |>
+  mutate(randomization_p = c(NA, NA, as_extreme[["twfe"]], as_extreme[["cs"]]) / length(schedules)) |>
+  knitr::kable(digits = 3, caption = "Extra contact effect after adoption (points), 32 strata")
+```
+
+## 17. Dollars
+
+Contact added about $23 per contacted nominee in the donor's own giving, with an interval
+of $1.7 to $44.1 per nominee. When donor-advised fund credits count, it added about $49,
+with an interval of $22.9 to $76.0 per nominee. Donor-advised fund credits make up about half of the dollar
+effect, so the result is about twice as large when the station counts them. Contacted
+nominees gave a mean of $163 in own payments the next year, and held-out nominees $140.
+With donor-advised fund credits, the means are $197 and $147 a nominee.
+
+The first result counts only the person's own payments. The second adds donor-advised
+fund credits, because a station may or may not count those as new money, and that
+question is open with PBS Utah. Each result is the difference in next-year mean dollars
+with stratum fixed effects, in the adopted strata. Both cap each person's giving at
+$25,000, but the cap never applied. The largest own and donor-advised total among
+nominees was $5,000, as the last line below shows.
+
+The same question affects the band label, because donor-advised fund credits count
+toward each person's band total. The last table below drops them from the label. The
+gain from contact in adopted portfolios is then 3.79 points, with an interval of 1.50 to
+5.58 points. With the credits counted, it's 5.4 points. Of the 85 contacted band givers,
+21 are band givers only because of these credits, compared with 1 of the 8 held-out band
+givers.
+
+```{r}
+#| label: dollars
+dollars <- adopted |>
+  mutate(own_capped = pmin(next_own, 25000), own_plus_daf_capped = pmin(next_own + next_daf, 25000))
+dollar_fits <- c("own_capped", "own_plus_daf_capped") |>
+  map(\(v) lm_robust(reformulate("contacted", v), data = dollars, fixed_effects = ~portfolio_year,
+                     clusters = constituent_id, se_type = "CR2") |> tidy()) |>
+  bind_rows()
+dollar_fits |> select(outcome, estimate, std.error, conf.low, conf.high) |>
+  knitr::kable(digits = 2, caption = "Extra next-year dollars per contacted nominee")
+dollars |>
+  summarise(across(c(own_capped, own_plus_daf_capped), mean), .by = contacted) |>
+  knitr::kable(digits = 0, caption = "Mean next-year dollars by arm")
+```
+
+```{r}
+#| label: daf-label
+# Sensitivity: the band label without donor-advised fund credits, adopted strata.
+no_daf <- adopted |>
+  mutate(y_no_daf = as.integer(in_band(next_total - next_daf))) |>
+  summarise(held_events = sum(y_no_daf[contacted == 0]), held_n = sum(contacted == 0),
+            contacted_events = sum(y_no_daf[contacted == 1]), contacted_n = sum(contacted == 1),
+            daf_only_contacted = sum(y == 1 & y_no_daf == 0 & contacted == 1),
+            daf_only_held_out = sum(y == 1 & y_no_daf == 0 & contacted == 0)) |>
+  mutate(effect = 100 * (contacted_events / contacted_n - held_events / held_n),
+         low    = 100 * newcombe(contacted_events, contacted_n, held_events, held_n)[1],
+         high   = 100 * newcombe(contacted_events, contacted_n, held_events, held_n)[2])
+knitr::kable(no_daf, digits = 2,
+             caption = "Band givers next year without donor-advised fund credits in the label, adopted strata (effect in points)")
+c(largest_own_plus_daf_next_year = max(adopted$next_own + adopted$next_daf))
+```
+
+## 18. Uplift for nominees
+
+Model 1 and Model 2 combine into one rule for officer lists. Officers will nominate 150
+to 200 people. The analysis plan ranks those nominees by uplift, the extra chance of band
+giving that contact would add. Under one odds ratio, uplift depends only on a nominee's
+chance without contact, `p0`. Model 1's predicted chance, fit on people outreach didn't
+contact, can provide `p0` for each nominee, and section 19 does that with its
+out-of-fold scores. The function below applies the odds ratio from section 13 to any
+starting chance.
+
+At a 0.5% starting chance, contact adds about 1.5 points, or about 66 contacts per extra
+band donor. At 2% it adds 5.7 points, at 5% 12.8 points, and at 8.8%, the top tier's
+held-out rate, 19.6 points. At that top rate about 5 contacts yield one extra band donor.
+Given an odds ratio of 4.1, uplift increases with `p0` for every starting chance below
+about 33%. Average starting chances in the trial, 2.2% overall and 8.8% in the top tier,
+are far below that point. Section 19 shows that Model 1 puts about 99% of individual
+nominees below it. So if one odds ratio holds, the best nominees to contact are the ones
+Model 1 already ranks highest, as long as they're still under $1,200.
+
+```{r}
+#| label: uplift
+log_odds_ratio <- coef(or_fit)[["contacted"]]
+uplift <- function(p0) plogis(qlogis(p0) + log_odds_ratio) - p0
+
+tibble(p0 = c(0.005, 0.02, 0.05, 0.088)) |>
+  mutate(uplift_points = 100 * uplift(p0), contacts_per_extra_donor = 1 / uplift(p0),
+         p0 = scales::percent(p0, accuracy = 0.1)) |>
+  knitr::kable(digits = 1, caption = "Uplift from one odds ratio at different starting chances")
+```
+
+## 19. Cross-validation of the uplift rule
+
+Out of fold, the uplift rule gets the order of the tiers right, but the trial can't
+confirm that it adds much within them. This section uses the folds from section 2. For
+the nominees in each fold, the starting chance `p0` is Model 1's out-of-fold score from
+section 8. The odds ratio comes from refitting section 13's model on the other four
+folds. It ranges from 3.62 to 4.85 across folds, compared with 4.1 on all the data. One
+nominee gave nothing in the selection year and so has no Model 1 score, which leaves
+1,499 of the 1,500 adopted nominations. Like section 8, these fits train on all outcome
+years. The rule hasn't had a forward-in-time check yet.
+
+Model 1 puts half of these nominees below a 0.35% starting chance and 90% of them below
+about 5%. About 99% are below the turning point of about 33%. For them, a higher Model 1
+score means a larger predicted uplift. Among contacted nominees, Model 1's out-of-fold
+score has a ROC-AUC of 0.873 for picking out next year's band givers. Selection-year
+giving alone scores 0.825, and so does the tier. So Model 1 ranks likely band givers
+better than giving level does, inside the nominee pool too. That checks who gives, and
+it says nothing direct about who responds to contact.
+
+The table of predicted and observed band givers by tier compares the rule's predicted
+gains with the observed ones. They come out in the right order, 0.08, 2.86, and 17.64
+points predicted, compared with 0.91, 4.14, and 19.51 observed. But Model 1's score
+tracks selection-year giving. This order mostly repeats what the tiers already show. The
+real test is within each tier, and the within-tier table splits each tier at its median
+Model 1 score. In the top tier, the higher-scored half gained 28.82 points from contact,
+with an interval of 7.17 to 41.83 points. The lower half gained 6.24 points, with an
+interval of −7.64 to 15.42 points. In the middle tier the halves gained 5.69 and 2.39
+points. The direction fits the rule, but the intervals overlap. The trial is too small
+to confirm it.
+
+The predicted counts also run low. The rule predicts 74 band givers among contacted
+nominees, where 85 occurred. For held-out nominees it predicts 7, and 8 occurred. The
+clear miss is in the lowest tier. There the rule predicts about 0.6 band givers among
+contacted nominees, and 5 occurred, about nine times as many. Either Model 1 underrates
+these nominees or contact helps them more than one odds ratio implies. The top tier
+fits. So the rule is a reasonable guide to the order of the tiers and a rough guide to
+counts.
+
+```{r}
+#| label: cv-model2
+# Same folds as Model 1: each nominee's Model 1 score and odds ratio come from fits without that person.
+trial_folds <- inner_join(adopted, folds, by = "constituent_id")
+cv_log_or <- map_dbl(1:5, \(k) coef(glm(y ~ contacted + tier + factor(portfolio_year), family = binomial,
+                                         data = filter(trial_folds, fold != k)))[["contacted"]])
+trial_folds |>
+  summarise(nominations = n(), band_givers = sum(y), .by = fold) |>
+  arrange(fold) |>
+  mutate(odds_ratio_fit_without_fold = exp(cv_log_or)) |>
+  knitr::kable(digits = 2, caption = "Adopted nominations by fold, and the odds ratio fit on the other four folds")
+
+# One nominee gave nothing in the selection year, so has no panel row and no Model 1 score.
+trial_cv <- trial_folds |>
+  inner_join(select(panel_cv, constituent_id, fiscal_year, p0 = p_cv), by = c("constituent_id", "fiscal_year")) |>
+  mutate(p_contact = plogis(qlogis(p0) + cv_log_or[fold]),
+         uplift_cv = p_contact - p0,
+         p_hat     = if_else(contacted == 1, p_contact, p0))
+turning_point <- 1 / (1 + exp(cv_log_or[trial_cv$fold] / 2))  # uplift peaks here under each fold's odds ratio
+c(nominees_scored = nrow(trial_cv), median_p0_percent = 100 * median(trial_cv$p0),
+  p90_p0_percent = 100 * unname(quantile(trial_cv$p0, 0.9)),
+  share_below_turning_point = mean(trial_cv$p0 < turning_point))
+
+cv_tiers <- bind_rows(trial_cv, mutate(trial_cv, tier = "All")) |>
+  summarise(held_out_observed   = sum(y[contacted == 0]), held_out_predicted  = sum(p_hat[contacted == 0]),
+            contacted_observed  = sum(y[contacted == 1]), contacted_predicted = sum(p_hat[contacted == 1]),
+            observed_effect  = 100 * (mean(y[contacted == 1]) - mean(y[contacted == 0])),
+            predicted_uplift = 100 * mean(uplift_cv), .by = tier) |>
+  arrange(tier)
+knitr::kable(cv_tiers, digits = 2,
+             caption = "Out-of-fold predicted and observed band givers by tier and arm (effects in points)")
+
+# The real test of the rule: within each tier, split nominees at the tier's median Model 1 score.
+cv_within <- trial_cv |>
+  mutate(score_half = if_else(p0 >= median(p0), "higher score", "lower score"), .by = tier) |>
+  summarise(held_events = sum(y[contacted == 0]), held_n = sum(contacted == 0),
+            contacted_events = sum(y[contacted == 1]), contacted_n = sum(contacted == 1),
+            predicted_uplift = 100 * mean(uplift_cv), .by = c(tier, score_half)) |>
+  rowwise() |>
+  mutate(observed_effect = 100 * (contacted_events / contacted_n - held_events / held_n),
+         low  = 100 * newcombe(contacted_events, contacted_n, held_events, held_n)[1],
+         high = 100 * newcombe(contacted_events, contacted_n, held_events, held_n)[2]) |>
+  ungroup() |>
+  arrange(tier, score_half)
+knitr::kable(cv_within, digits = 2,
+             caption = "Observed effect of contact within each tier, split at the tier's median out-of-fold Model 1 score (points)")
+
+cv_rank <- trial_cv |>
+  summarise(positives = sum(y), model1_score = roc_auc(p0, y), selection_total = roc_auc(sel_total, y),
+            tier = roc_auc(as.integer(tier), y), .by = contacted) |>
+  arrange(contacted)
+knitr::kable(cv_rank, digits = 3,
+             caption = "ROC-AUC among nominees: out-of-fold Model 1 score, selection-year giving, and tier")
+```
+
+## 20. Causal forest (optional)
+
+The causal forest agrees with the tier table. Its code runs only when the `grf` package
+is present. A causal forest grows many trees that each split donors into groups with
+different contact effects, then averages them. Unlike the random-forest ranking planned
+for later work, it estimates the effect of contact rather than the chance of giving. Its
+average effect is 5.1 points, with a standard error of 1.1 points, close to the 5.4-point
+headline. Its calibration test finds that effects differ among nominees, with a
+coefficient of 0.99 and a one-sided p-value of 0.005. The projection onto the tiers puts
+the top tier's effect about 19 points higher than the lowest tier's.
+
+The analysis plan's power check found that, with 8 held-out events, a forest never
+ranked nominees better than one odds ratio in simulation. So read any forest pattern as
+a hypothesis for the next trial to test.
+
+```{r}
+#| label: causal-forest
+#| eval: !expr requireNamespace("grf", quietly = TRUE)
+X <- adopted |>
+  transmute(sel_total, sel_own, sel_soft = sel_total - sel_own, prev_total, prev_soft = prev_total - prev_own) |>
+  as.matrix()
+forest <- grf::causal_forest(X, Y = adopted$y, W = adopted$contacted,
+                             W.hat = rep(94 / 125, nrow(X)),
+                             clusters = as.integer(factor(adopted$constituent_id)),
+                             num.trees = 4000, seed = 2026)
+grf::average_treatment_effect(forest)
+grf::test_calibration(forest)
+grf::best_linear_projection(forest, A = model.matrix(~ tier, adopted)[, -1])
+```
+
+# Recommendations and limits
+
+Build officer lists from Model 1, with one caveat. Among nominees still under $1,200, the
+ones Model 1 ranks highest have the best chance of giving in the band without contact.
+If contact multiplies everyone's odds by the same factor, as section 18 assumes, it also
+adds the most to those nominees. Section 19 found that pattern across the tiers but
+couldn't confirm it within them. The order beyond the tiers rests on that assumption.
+The expected return per contact follows from the starting chance. At a 2% chance, about
+17 contacts yield one extra band donor. At 5%, about 8 do, and at 8.8%, the held-out rate
+in the trial's top tier, about 5 do. In the lowest tier, the rule predicted far fewer
+contacted band givers than occurred. Donors in the $600 to $1,199 tier are the clearest
+case for contact.
+
+In portfolios that have adopted the officer program, expect contact to add about 5
+points on average. There it raised band giving from about 2.2% to about 7.5% of
+nominees, about 19 contacts per extra band donor. In portfolios that hadn't adopted the
+program, the effect was about 1 point, with an interval that includes zero. In dollars, each
+contacted nominee gave about $23 more in own payments the next year, or about $49 more
+when donor-advised fund credits count.
+
+Treat the program-adoption result as promising but unproven. The gain after adoption is
+4.3 points in the simplest comparison and 7.1 to 7.4 points once year and portfolio
+differences enter. Their randomization p-values are 0.009 and 0.029. Those tests assume
+the order of adoption was as good as random, which nobody has confirmed. A design with
+40% power also overstates, on average, the effects it does detect. The adoption result says
+the program plausibly mattered, not by how much.
+
+All data in this report are synthetic, and the trial exists only in those data. In the
+adopted portfolios the held-out arm produced only 8 band givers, so every Model 2
+interval is wide. The lowest tier's interval includes zero. Model 1's tests cover only people outreach didn't contact. Cross-validation mixes years in
+training, so it complements the forward test rather than replacing it, and the uplift
+rule hasn't had a forward-in-time check yet. Weighted scoring, all-row results,
+bootstrap intervals, the officer comparison, and a random-forest ranking remain for later
+work. Several claims about test power and false-positive rates come from the analysis
+plan's simulations rather than from this report's code.
+
+Next steps follow from these limits. Settle how PBS Utah counts donor-advised fund
+credits. The answer changes the dollar result by a factor of about two and moves the
+headline gain from 5.4 to 3.8 points. Hold out more nominees in the next trial, because
+31 of 125 per stratum produced too few band givers to estimate tier effects with any
+precision. Feed Model 1's scores into the nomination process as `p0`, so officers can see
+the expected uplift for each candidate before they choose.
