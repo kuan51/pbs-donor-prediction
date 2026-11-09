@@ -1406,3 +1406,21 @@ headline gain from 5.4 to 3.8 points. Hold out more nominees in the next trial, 
 31 of 125 per stratum produced too few band givers to estimate tier effects with any
 precision. Feed Model 1's scores into the nomination process as `p0`, so officers can see
 the expected uplift for each candidate before they choose.
+
+# Claude Code use note
+
+Rex Linder built this report with Claude Code, Anthropic's AI coding assistant, and
+directed each step. Model 1 began from a written plan that defined the target and the tests
+and listed the values each section had to reproduce. Rex approved the plan before any
+code existed. Claude Code wrote the R code and drafted the prose. It also ran groups of
+AI agents in parallel. Some rewrote the prose, and others compared each draft with the
+run output and the data dictionary.
+
+Claude Code read every number from this report's own analysis in printed chunk output
+before typing it. After each round of changes, the whole report ran from start to finish
+and rendered with Quarto, and a script compared the new tables with the previous run's.
+Independent verifier agents checked the revisions, and Claude Code rechecked their
+findings in R before fixing anything. A rerun with ten other fold seeds showed which
+cross-validation results depend on the split. The prose passes the Vale linter with the
+Microsoft and ai-tells styles. Claude Code didn't recheck the figures credited to the
+analysis plan. Rex reviewed the drafts and edited the report directly.
