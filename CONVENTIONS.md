@@ -24,4 +24,4 @@ Current rules for this project. Edit in place when a rule changes.
 
 ## R
 
-- Load packages with `library()`. Do not put `install.packages()` in a notebook.
+- Load packages with `library()` or `pacman::p_load()`. `p_load()` installs a missing package without asking, so check its list before you render someone else's notebook. Do not put `install.packages()` in a notebook.
