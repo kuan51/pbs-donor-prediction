@@ -10,6 +10,15 @@ format:
     code-summary: "Show the code"
     fig-width: 7
     fig-height: 4
+  gfm:
+    # GitHub draws a note box only when it is not inside another block. So the Summary's "How sure are we" box is
+    # written under the Summary heading, and only its text is moved in from the end of the document.
+    toc: true
+    toc-depth: 2
+    echo: false
+    fig-width: 7
+    fig-height: 4
+    fig-dpi: 192
 execute:
   warning: true
   message: false
@@ -18,9 +27,17 @@ knitr:
     dev: ragg_png
 ---
 
+::: {.content-visible when-format="markdown"}
+*Two models and their business value for PBS Utah's $1,200 to $25,000 donors, shown on synthetic data. This is the GitHub Markdown copy of `model_final.qmd`, with the code left out.*
+:::
+
 # Summary
 
 {{< contents exec-summary >}}
+
+::: {.callout-important title="How sure are we"}
+{{< contents exec-summary-sure >}}
+:::
 
 ```{r setup, include=FALSE}
 # Load packages and set seed
@@ -45,6 +62,8 @@ in_band <- function(x) x >= 1200 & x <= 25000
 #| include: false
 # The chart style, defined once and used by every figure
 library(patchwork)
+# In the Markdown build the figures are files beside the document, in a folder GitHub can show
+if (!knitr::is_html_output()) knitr::opts_chunk$set(fig.path = "model_final_figures/")
 
 # One colour per thing, the same in every chart
 col_model   <- "#2a78d6"   # Model 1: its score, its list, the base chance. In Part 1: the giving record itself
@@ -1065,6 +1084,10 @@ ggplot(grid, aes(factor(fiscal_year), portfolio_id, fill = status)) +
 **The trial was invented for teaching.** The data dictionary's known issues say the officer tables have no counterpart in the PBS Utah source tables. Their assignments, portfolios, rollout and effects were invented for teaching, and they don't describe PBS Utah's operations or measured results. Model 2's evidence is a randomized holdout. A randomized holdout is a group of people an officer named, kept out of contact by a random draw, so that they stand for everyone the officer named.
 
 ::: {#concept-randomized-holdout .callout-note collapse="true" title="Concept: randomized holdout"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-randomized-holdout"></a>
+:::
+
 **What it is.** Each year an officer named a list of nominees. A random draw inside each portfolio and year chose some of them to contact and some to hold out with no contact. Chance alone decided who was held out, so on average the two groups are alike in everything else, seen and unseen. Only contact differs.
 
 **Why it is used here.** Officers pick prospects they expect to give. A plain comparison of contacted and uncontacted donors would mix the effect of contact with that choice. The draw removes the choice, so a gap in next year's giving can be read as the effect of contact.
@@ -1230,6 +1253,10 @@ Model 1 gives each person who gave under $1,200 a base chance of reaching the ba
 **Model 1 is a logistic regression on what the giving record says about a person in one year.** A logistic regression turns a person's history into a chance between 0 and 1. The inputs are this year's giving level, this year's total, last year's total, the largest yearly total before this year, the years in the band so far, the years since the last band year, the years with a soft credit, a flag for the trial years, and the fiscal years given so far. Every input stops at the starting year, and the outcome is the next year. The model is fit on untreated pool rows, and contacted rows are left out. A held-out nominee counts as 125/31 people, so the 31 held-out nominees of a stratum stand for all 125.
 
 ::: {#concept-logistic-regression .callout-note collapse="true" title="Concept: logistic regression"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-logistic-regression"></a>
+:::
+
 **What it is.** A model that gives each input a weight, adds the weighted inputs on the log-odds scale, and converts the sum into a chance between 0 and 1. The weights are fitted so that the chances match the crossers in the training rows.
 
 **Why it is used here.** It gives a chance for each person, and Model 2 needs that chance. It is easy to explain to fundraisers, and the business problem statement chose it. Earlier checks on older row sets found that random forests and gradient boosting tied it or did worse. They were not re-run on the current pool.
@@ -1443,6 +1470,10 @@ kable(m1_auc_history, digits = 3, format.args = list(big.mark = ","),
 **Giving level carries most of the model** (@fig-m1-inputs). Odds are the chance of a band gift divided by the chance of none. An odds ratio compares the odds of two people who differ by one step on an input and match on the others. For a rare outcome like crossing, an odds ratio is close to how many times as likely.
 
 ::: {#concept-odds-ratio .callout-note collapse="true" title="Concept: odds and odds ratios"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-odds-ratio"></a>
+:::
+
 **What it is.** Odds are the chance of yes divided by the chance of no. A chance of one in five is odds of one to four. An odds ratio is the odds for one group divided by the odds for another, with the other inputs held fixed. A ratio of one means no difference.
 
 **Why it is used here.** It is the natural output of a logistic regression, and it shows how each input shifts the ranking. For rare outcomes it is close to a risk ratio.
@@ -1457,6 +1488,10 @@ Compared with a person who gave $1 to $249, a person who gave $600 to $1,199 had
 **These ratios describe how the model sorts people, and they are not causes.** Nothing in Model 1 was assigned at random. A ratio says what the model does when two people differ on one input and match on the rest. It doesn't say that changing an input would change anyone's giving. The ranges are clustered by person, because one person has many rows.
 
 ::: {#concept-clustered-se .callout-note collapse="true" title="Concept: cluster-robust standard errors, clustered by person"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-clustered-se"></a>
+:::
+
 **What it is.** A standard error says how much an estimate would move in a new sample. Plain standard errors treat every row as new information. A person can have many rows, and the rows of one person move together. Clustering by person widens the intervals to allow for that. The code uses the HC1 form.
 
 **Why it is used here.** One person has many rows. Plain intervals would be too narrow.
@@ -1471,6 +1506,10 @@ Compared with a person who gave $1 to $249, a person who gave $600 to $1,199 had
 **A forward test scores a later year with a fit on the earlier years.** It copies how PBS Utah would use the model: fit on what is known, rank people for next year, and see who gave. The same person can be in both the fit and the test year, so a forward test hides the future from the fit, not the people. Model 1 is tested this way in the trial years FY2024 to FY2026 and in the years before the trial, FY2011 to FY2022. FY2023 has no forward test, because no earlier year could set the input for the trial years.
 
 ::: {#concept-forward-test .callout-note collapse="true" title="Concept: forward test"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-forward-test"></a>
+:::
+
 **What it is.** A forward test fits the model on the years before a test year, then scores that year. It copies how PBS Utah would use the model: fit on what is known, rank people for next year, and see who gave.
 
 **Why it is used here.** A random split of rows would let the fit see years later than the test year. That flatters the score. A forward test still lets the fit see a person's earlier years. Only cross-validation keeps every person out of the fit that scores them. Giving also shifts over time, and only a forward test can show it.
@@ -1483,6 +1522,10 @@ Compared with a person who gave $1 to $249, a person who gave $600 to $1,199 had
 Receiver operating characteristic area under the curve (ROC-AUC) is the chance that a random crosser scores above a random non-crosser. A coin flip scores 0.5 and a perfect ranking scores 1.
 
 ::: {#concept-roc-auc .callout-note collapse="true" title="Concept: ROC-AUC"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-roc-auc"></a>
+:::
+
 **What it is.** Pick one crosser and one non-crosser at random. ROC-AUC is the chance that the ranking scores the crosser higher. A tied pair counts as one half. This is the mid-rank, or Mann-Whitney, form of the score.
 
 **Why it is used here.** It judges the whole ranking in one number, and the business problem statement set a target of 0.75 or higher for it. Ties matter, because giving comes in a few set amounts and many people share one score.
@@ -1495,6 +1538,10 @@ Receiver operating characteristic area under the curve (ROC-AUC) is the chance t
 Hits in the top k names counts the crossers among the first k names of a year's list. It matches how officers work, because they can call only so many people. This document reads results off at a short list of 149 names, and at 658 and 875 names. Where scores tie at the cut, the tied group counts in proportion, so some hit counts are fractions.
 
 ::: {#concept-top-k .callout-note collapse="true" title="Concept: hits in the top k names"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-top-k"></a>
+:::
+
 **What it is.** Sort the people by score and take the first k. The hits are the crossers among them. Precision at k is the hits divided by k.
 
 **Why it is used here.** An officer's call list has a fixed length, so what counts is how many crossers the first names contain. It is also the measure the business problem statement uses, set against a random list of the same size.
@@ -1618,6 +1665,10 @@ found_panel <- ggplot(found, aes(outcome_fy)) +
 Cross-validation splits the people, not the years. It puts each person in one of five folds, fits the model on four folds and scores the fifth, until every fold has been scored.
 
 ::: {#concept-cross-validation .callout-note collapse="true" title="Concept: cross-validation, grouped by person and stratified"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-cross-validation"></a>
+:::
+
 **What it is.** The people are split into five folds. A fit on four folds scores the fifth, five times over. Grouped means all of a person's rows go in one fold. Stratified means people are first sorted by a five-level label (held-out crosser, other untreated crosser, contacted crosser, nominee with no cross, and everyone else), and each label is spread evenly across folds. The whole split is drawn ten times.
 
 **Why it is used here.** Crossers are rare, and a forward test has few in each year. This test uses every untreated crosser, from every year. One person has many alike yearly rows, so a row-level split would grade the model on people it already knows. Ten draws show how much the luck of one split matters.
@@ -1732,6 +1783,10 @@ ggplot(fold_points, aes(value, scorer, colour = scorer)) +
 Calibration asks whether predicted chances match what happens. Of people given one chance in ten, about one in ten should cross. Ranking and calibration are different, and Model 2 needs the second.
 
 ::: {#concept-calibration .callout-note collapse="true" title="Concept: calibration"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-calibration"></a>
+:::
+
 **What it is.** A model is calibrated when its predicted chances match what happens. Add up the predicted chances for a group, called the expected count, and compare the sum with the crossers seen.
 
 **Why it is used here.** Model 2 turns the base chance into an expected number of band givers. A ranking can sort people well and still miscount them. Held-out nominees count 125/31 times in the sums, so they stand for all nominees.
@@ -2117,6 +2172,10 @@ ggplot(list_shares, aes(list, pct, fill = scorer)) +
 **Both lists pass the slide's test by a wide margin** (@fig-versus-chance). Of the model's top 149 names a year, `r sprintf("%.1f", chance_totals$model_precision_pct[1])`% crossed, and of the rule's `r sprintf("%.1f", chance_totals$rule_precision_pct[1])`%. A random list's share is the base rate, `r sprintf("%.2f", chance_totals$chance_precision_pct[1])`%. So the model's list found `r round(chance_totals$model_times_chance[1])` times the crossers of a random list and the rule's `r round(chance_totals$rule_times_chance[1])` times, against the three times the problem statement asked for. At 658 names a year the two lists found `r round(chance_totals$model_times_chance[2])` and `r round(chance_totals$rule_times_chance[2])` times as many.
 
 ::: {#concept-pr-auc .callout-tip collapse="true" title="For analysts: ROC and precision-recall curves, and PR-AUC"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-pr-auc"></a>
+:::
+
 The two classic curves, for readers who expect them. Each is the mean of the yearly forward-test curves of its period.
 
 ```{r curves}
@@ -2376,6 +2435,10 @@ stopifnot(title_fits(title))
 ### The result against chance alone
 
 ::: {#concept-linear-probability .callout-tip collapse="true" title="For analysts: the same gap from a regression that allows for repeat nominees, and the randomization test's p-value"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-linear-probability"></a>
+:::
+
 The first table is a linear regression of the band on contact, with stratum fixed effects and a range clustered by person. The second gives the raw gap in points and the exact randomization p-value.
 
 ```{r headline-effect}
@@ -2449,6 +2512,10 @@ ggplot(filter(null_draws, chance > 1e-7), aes(effect_points, chance)) +
 **The draw alone does not explain the gap.** If contact did nothing, the band givers would be the same people whatever the draw was. An exact randomization test counts every way the draw could have come out in the `r n_distinct(adopted$portfolio_year)` adopted strata (@fig-randomization). A gap as far from zero as `r round(100 * observed_effect, 1)` points comes up about once in `r scales::comma(round(1 / randomization_p, -2))` draws.
 
 ::: {#concept-randomization-test .callout-note collapse="true" title="Concept: exact randomization test"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-randomization-test"></a>
+:::
+
 **What it is.** Suppose contact did nothing. Then each stratum's band givers are fixed, and only the draw decides how many end up in the held-out group. That count follows a known distribution, the hypergeometric. Combining the strata gives the exact distribution of the total. The p-value is the chance, under the draw alone, of a gap at least as far from zero as the one seen.
 
 **Why it is used here.** With so few band givers among the held-out nominees, approximations based on large samples can mislead. This test is exact and assumes nothing beyond the draw.
@@ -2740,6 +2807,10 @@ ratios |>
 **The headline is one [odds ratio](#concept-odds-ratio), `r sprintf("%.2f", ratios$estimate[1])`, with a 95% range of `r sprintf("%.2f", ratios$low[1])` to `r sprintf("%.2f", ratios$high[1])`.** If the gap between the arms is crossing added and not crossing moved, contact multiplies the odds of reaching the band by about that factor (@fig-odds-ratios). The fit uses the adopted strata with tier and stratum held fixed. Its range is [clustered by person](#concept-clustered-se), because a person nominated in more than one year is in more than one row.
 
 ::: {#concept-fixed-effects .callout-note collapse="true" title="Concept: fixed effects for strata"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-fixed-effects"></a>
+:::
+
 **What it is.** A fixed effect gives each group its own starting level in the fit. Here a group is a stratum, one portfolio in one year. Contacted nominees are then compared only with held-out nominees from the same portfolio and year.
 
 **Why it is used here.** The draw happened inside each stratum, so the fair comparison is inside it too. Portfolios and years differ in how often their nominees reach the band, and the fixed effects keep those differences out of the gap between the arms.
@@ -2748,6 +2819,10 @@ ratios |>
 The same gap can be stated as points, as a risk ratio or as an odds ratio.
 
 ::: {#concept-ratios-and-points .callout-note collapse="true" title="Concept: risk ratio, odds ratio and percentage points"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-ratios-and-points"></a>
+:::
+
 **What it is.** Points are the change in a share. Here the held-out share was `r sprintf("%.1f", 100 * tt("All")$held_events / tt("All")$held_n)`% and the contacted share was `r sprintf("%.1f", 100 * tt("All")$contacted_events / tt("All")$contacted_n)`%, so the gap is `r round(tt("All")$effect, 1)` points. A risk ratio divides one chance by the other and says how many times as high it is. An odds ratio divides the odds, where odds are the chance divided by one minus the chance.
 
 **Why it is used here.** Points convert straight into contacts per added band giver, so a budget needs them. The odds ratio is the one carried to new people. It is a single number that applies at any base chance, and it can never push a chance past 100%. Points can't do that, because the same ratio gives a different gain at each base chance.
@@ -2829,6 +2904,10 @@ ggplot(filter(uplift_curve, p0 <= 0.4), aes(p0, gain)) +
 **The gain from contact for one person is the odds ratio applied to that person's base chance.** Model 1 supplies the base chance, the chance of reaching the band with no contact. The gain is the change contact makes for one person, if the trial's gap is crossing added (@fig-uplift-curve). At a base chance of `r 100 * gain_marks$p0[1]`% the gain is `r round(100 * uplift(0.02, log_odds_ratio), 1)` points. At `r 100 * gain_marks$p0[2]`% it is `r round(100 * uplift(0.088, log_odds_ratio), 1)` points. The band around the curve runs from the odds ratio `r sprintf("%.2f", exp(or_range))[1]` to `r sprintf("%.2f", exp(or_range))[2]`, the two ends of its range.
 
 ::: {#concept-uplift .callout-note collapse="true" title="Concept: uplift and ranking by expected gain"}
+::: {.content-visible when-format="markdown"}
+<a id="concept-uplift"></a>
+:::
+
 **What it is.** Uplift is a person's chance of reaching the band with contact minus the chance without it. To find it, turn the base chance into odds, multiply by the odds ratio, turn the result back into a chance, and subtract the base chance.
 
 **Why it is used here.** Contact costs an officer's time, and it is spent to change an outcome. It isn't spent to find people who would give anyway. Someone almost sure to give has little uplift, and so does someone with almost no chance. Ranking by uplift sends each contact where it changes the most.
@@ -4222,7 +4301,7 @@ The Wilson and Newcombe ranges and the four-cell range for the raw odds ratio by
 
 ## C. Reproducibility
 
-**To re-run the document, render it from the repo root.** The command is `quarto render team/rex/model_final.qmd`. The project file `_quarto.yml` sets the working folder to the repo root, so the data paths resolve from there. The render writes one HTML file with its figures and resources embedded.
+**To re-run the document, render it from the repo root.** The command is `quarto render team/rex/model_final.qmd`. The project file `_quarto.yml` sets the working folder to the repo root, so the data paths resolve from there. The render writes two files beside the source. `model_final.html` is the page, with its figures and resources embedded. `model_final.md` is a GitHub Markdown copy with the code left out, and its figures are files in `team/rex/model_final_figures/`.
 
 **The code reads the same five data files from `data/r/` as the executive report.** They are `unite_payments.rds`, `soft_credits.rds`, `team_approach_legacy_payments.rds`, `cultivation.rds` and `campaign_members.rds`. The campaign file feeds only the lapsed-donor check, and no model uses it. The files are tracked with Git LFS, so a clone needs the real files and not pointers.
 
@@ -4353,10 +4432,11 @@ What to do first:
 2. Settle whether a credit that follows a contact is money PBS Utah would not otherwise have received, what a contact costs, and how many contacts officers can make.
 3. Start with the fundraiser's hand rule on PBS Utah's own records, which needs no model. Then rebuild the list on those records, add the gain ranking once it is re-estimated, and work it from the top. Once those records show the same pattern, stop contacts where the gain is almost nil, as it is under $250 in these data.
 
-::: {.callout-important title="How sure are we"}
+:::
+
+::: {#exec-summary-sure}
 - **Measured.** Computed in this data and confirmed by R: `r of_n(tt("All")$contacted_events, tt("All")$contacted_n)` contacted nominees and `r of_n(tt("All")$held_events, tt("All")$held_n)` held-out nominees reached the band, with the largest gap at $600 to $1,199. The model's top 149 lists found `r round(chance_totals$model_hits[1] - chance_totals$rule_hits[1])` more crossers than the rule's in `r chance_totals$test_years[1]` test years, and both beat a random list many times over.
 - **Inferred.** Reasoned from measured results: the direction is firmer than the size, so if the gap is crossing added, contacts add most near the band and least far from it. Every figure for FY2027 is a projection and not a count seen. The value must be earned again each year. The list is not shown to find prospects officers missed.
 - **Assumed.** Taken without evidence here: that a credit that follows a contact is money PBS Utah would not otherwise have received, and that the trial's odds ratio carries over to people never nominated. That the gap between contacted and held-out nominees is crossing added, and not crossing moved from one group to the other.
-:::
 :::
 
