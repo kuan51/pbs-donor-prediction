@@ -127,9 +127,13 @@ What to do first:
     Once those records show the same pattern, stop contacts where the
     gain is almost nil, as it is under \$250 in these data.
 
+</div>
+
 > [!IMPORTANT]
 >
 > ### How sure are we
+>
+> <div id="exec-summary-sure">
 >
 > - **Measured.** Computed in this data and confirmed by R: 85 of 1,128
 >   contacted nominees and 8 of 372 held-out nominees reached the band,
@@ -146,8 +150,8 @@ What to do first:
 >   that the trial’s odds ratio carries over to people never nominated.
 >   That the gap between contacted and held-out nominees is crossing
 >   added, and not crossing moved from one group to the other.
-
-</div>
+>
+> </div>
 
 # Part 1. The trends and the data
 

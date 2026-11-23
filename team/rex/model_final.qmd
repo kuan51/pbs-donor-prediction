@@ -11,6 +11,8 @@ format:
     fig-width: 7
     fig-height: 4
   gfm:
+    # GitHub draws a note box only when it is not inside another block. So the Summary's "How sure are we" box is
+    # written under the Summary heading, and only its text is moved in from the end of the document.
     toc: true
     toc-depth: 2
     echo: false
@@ -32,6 +34,10 @@ knitr:
 # Summary
 
 {{< contents exec-summary >}}
+
+::: {.callout-important title="How sure are we"}
+{{< contents exec-summary-sure >}}
+:::
 
 ```{r setup, include=FALSE}
 # Load packages and set seed
@@ -4426,10 +4432,11 @@ What to do first:
 2. Settle whether a credit that follows a contact is money PBS Utah would not otherwise have received, what a contact costs, and how many contacts officers can make.
 3. Start with the fundraiser's hand rule on PBS Utah's own records, which needs no model. Then rebuild the list on those records, add the gain ranking once it is re-estimated, and work it from the top. Once those records show the same pattern, stop contacts where the gain is almost nil, as it is under $250 in these data.
 
-::: {.callout-important title="How sure are we"}
+:::
+
+::: {#exec-summary-sure}
 - **Measured.** Computed in this data and confirmed by R: `r of_n(tt("All")$contacted_events, tt("All")$contacted_n)` contacted nominees and `r of_n(tt("All")$held_events, tt("All")$held_n)` held-out nominees reached the band, with the largest gap at $600 to $1,199. The model's top 149 lists found `r round(chance_totals$model_hits[1] - chance_totals$rule_hits[1])` more crossers than the rule's in `r chance_totals$test_years[1]` test years, and both beat a random list many times over.
 - **Inferred.** Reasoned from measured results: the direction is firmer than the size, so if the gap is crossing added, contacts add most near the band and least far from it. Every figure for FY2027 is a projection and not a count seen. The value must be earned again each year. The list is not shown to find prospects officers missed.
 - **Assumed.** Taken without evidence here: that a credit that follows a contact is money PBS Utah would not otherwise have received, and that the trial's odds ratio carries over to people never nominated. That the gap between contacted and held-out nominees is crossing added, and not crossing moved from one group to the other.
-:::
 :::
 
