@@ -3220,6 +3220,25 @@ map(c(149, 658, 875), \(k) head(fy2027, k) |>
 stopifnot(isTRUE(all.equal(coef(m1_fit), coef(final_fit))))
 ```
 
+```{r save-model1}
+#| include: false
+# Save Model 1 so new data can be scored without refitting (team/rex/test_new_data.qmd reads this file).
+# Only the coefficients and the recipe for the inputs are kept, so the file holds no person rows.
+model1_file <- "team/rex/model1_fit.rds"
+terms_no_y <- delete.response(terms(final_fit))
+attr(terms_no_y, ".Environment") <- baseenv()  # log1p is in base R; this keeps the notebook's objects out of the file
+saveRDS(list(coefficients = coef(final_fit), terms = terms_no_y, xlevels = final_fit$xlevels,
+             contact_log_odds_ratio = log_odds_ratio,
+             training_rows = nobs(final_fit), training_crossers = sum(final_fit$y),
+             outcome_years = range(filter(pool, untreated)$outcome_fy)),
+        model1_file)
+
+# Check: the saved file gives the same base chance as the fit for every person on the FY2027 list
+saved_model1 <- readRDS(model1_file)
+saved_p0 <- plogis(model.matrix(saved_model1$terms, fy2027, xlev = saved_model1$xlevels) %*% saved_model1$coefficients)
+stopifnot(isTRUE(all.equal(as.vector(saved_p0), unname(fy2027$p0))))
+```
+
 ```{r values-9}
 #| include: false
 # Values the Limits section quotes
