@@ -5,4 +5,5 @@
 *.code-workspace
 reference/
 .remember/
-.claude/
+.claude/# Ranked lists from test_new_data.qmd hold person ids
+model1_list_*.csv

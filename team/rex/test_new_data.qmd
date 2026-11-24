@@ -1,0 +1,185 @@
+---
+title: "Model 1 on New Data"
+subtitle: "Scoring a new dataset with the saved Model 1, with no refitting"
+format:
+  html:
+    toc: true
+    embed-resources: true
+    code-fold: true
+execute:
+  warning: true
+  message: false
+---
+
+This document tests Model 1 on a dataset it has never seen. It loads the fit saved by `model_final.qmd` (`model1_fit.rds`), builds the same inputs from the new tables, and scores them. **Nothing is fit on the new data.** The fundraiser's rule from `model_final.qmd` is scored on the same rows as the bar to beat.
+
+It prints counts and scores only, never person ids. The ranked list is written to a CSV in `out_dir`, outside the repository.
+
+```{r settings}
+# ---- Settings: change these before you render ----
+# The folder with the new tables, as .rds or .csv files named like the ones in data/r:
+#   unite_payments (required), soft_credits, team_approach_legacy_payments, cultivation (all optional)
+# Keep this folder outside the repository, because the repository is public
+data_dir <- "C:/path/to/new_data"
+# Where the ranked list CSV goes. Keep it outside the repository too
+out_dir <- data_dir
+# Payer ids of organisations whose gifts are also recorded as soft credits on a person (a regular expression).
+# Their payments are dropped so the dollars count once. Use "" if the payments table has no such rows
+org_payer_pattern <- "^SYN-ORG"
+# The last fiscal year with all twelve months in the data. NA uses the latest year in the data
+last_full_fy <- NA
+# List sizes to score: how many crossers the top names catch
+list_sizes <- c(149, 658, 875)
+# ---- End of settings ----
+
+library(tidyverse)
+library(knitr)
+# The two companion files sit next to this document. With the repo's _quarto.yml the code runs from the repo root
+model_dir <- if (file.exists("score_donors.R")) "." else "team/rex"
+source(file.path(model_dir, "score_donors.R"))
+model1 <- readRDS(file.path(model_dir, "model1_fit.rds"))
+```
+
+# The new data
+
+```{r read-data}
+tables <- read_pbs_tables(data_dir)
+
+# What was found: rows and date range of each table
+date_range <- function(d, col) if (col %in% names(d)) paste(range(d[[col]]), collapse = " to ") else ""
+tibble(table = names(needed_columns),
+       found = table %in% names(tables),
+       rows = map_int(table, \(t) if (is.null(tables[[t]])) 0L else nrow(tables[[t]])),
+       dates = map_chr(table, \(t) if (is.null(tables[[t]])) "" else date_range(tables[[t]], coalesce(date_columns[t], "")))) |>
+  kable(format.args = list(big.mark = ","), caption = "Tables found in the data folder")
+
+# Organisation payments that are also soft credits on a person: count them, then they are dropped
+org_rows <- if (nzchar(org_payer_pattern)) sum(str_detect(tables$unite_payments$constituent_id, org_payer_pattern), na.rm = TRUE) else 0
+credit_rows <- if (is.null(tables$soft_credits)) 0 else nrow(tables$soft_credits)
+
+person_year <- build_person_years(tables, org_payer_pattern)
+data_last_fy <- max(person_year$fiscal_year)
+if (is.na(last_full_fy)) last_full_fy <- data_last_fy
+person_year <- filter(person_year, fiscal_year <= last_full_fy)
+last_gift <- max(tables$unite_payments$credit_date, na.rm = TRUE)
+```
+
+- Payment rows from organisation payers dropped: `r format(org_rows, big.mark = ",")`. Soft credit rows: `r format(credit_rows, big.mark = ",")`.
+`r if (credit_rows > 0 && org_rows == 0) "- **Check this:** the data has soft credits but no payer matches org_payer_pattern. If organisations' payments are in the payments table, the same dollars count twice. Set org_payer_pattern to match their ids." else ""`
+- Fiscal years used: FY`r min(person_year$fiscal_year)` to FY`r last_full_fy`. The last payment is dated `r last_gift`.
+`r if (last_gift < as.Date(paste0(last_full_fy, "-06-01"))) paste0("- **Check this:** FY", last_full_fy, " ends on June 30, ", last_full_fy, ", but the last payment is ", last_gift, ". If the year is not complete, set last_full_fy to ", last_full_fy - 1, ", or its crossers will be undercounted.") else ""`
+`r if (is.null(tables$cultivation)) "- No cultivation table, so no row is treated as contacted by an officer." else ""`
+
+```{r build-rows}
+rows <- build_rows(person_year, levels = model1$xlevels$level, cultivation = tables$cultivation) |>
+  mutate(p = score_donors(pick(everything()), model1))
+
+# A test row has a known next year and no officer contact that year, as in model_final's forward test
+test <- filter(rows, !is.na(y), !contacted)
+
+# Every starting year: people under $1,200, how many were contacted, and how many crossed into the band
+rows |>
+  summarise(people_under_1200 = n(), test_rows = sum(!is.na(y) & !contacted), crossers = sum(y[!contacted]),
+            contacted = sum(contacted), .by = outcome_fy) |>
+  arrange(outcome_fy) |>
+  mutate(outcome_fy = paste0("FY", outcome_fy)) |>
+  kable(format.args = list(big.mark = ","), caption = "Rows by outcome year (the year after the giving year)")
+```
+
+The first years of a dataset have short histories, so inputs such as years given and years in the band start low there. Read the later years first.
+
+# How well the saved model ranks
+
+```{r scores}
+# Scores for one set of rows: ROC-AUC for the model and the rule, overall and for people never in the band,
+# then crossers caught in the top names against what a random list of the same size would catch
+score_rows <- function(d) {
+  never <- filter(d, never_band)
+  hits <- map(list_sizes, \(k) tibble(
+    "model_top_{k}"  := hits_at(d$p, d$y, k),
+    "rule_top_{k}"   := hits_at(d$rule, d$y, k),
+    "random_top_{k}" := min(k, nrow(d)) * mean(d$y))) |>
+    list_cbind()
+  tibble(rows = nrow(d), crossers = sum(d$y),
+         model_roc_auc = roc_auc(d$p, d$y), rule_roc_auc = roc_auc(d$rule, d$y),
+         model_auc_never_in_band = if (sum(never$y) > 0) roc_auc(never$p, never$y) else NA,
+         rule_auc_never_in_band = if (sum(never$y) > 0) roc_auc(never$rule, never$y) else NA,
+         model_pr_auc = pr_auc(d$p, d$y), rule_pr_auc = pr_auc(d$rule, d$y),
+         expected_crossers = sum(d$p)) |>
+    bind_cols(hits)
+}
+
+scorable <- nrow(test) > 0 && sum(test$y) > 0 && sum(test$y) < nrow(test)
+if (scorable) {
+  by_year <- test |>
+    filter(sum(y) > 0, sum(y) < n(), .by = outcome_fy) |>  # a ranking needs both crossers and non-crossers
+    group_by(outcome_fy) |>
+    group_modify(\(d, key) score_rows(d)) |>
+    ungroup() |>
+    mutate(outcome_fy = paste0("FY", outcome_fy))
+  # Each year is its own list, so the top-name hits add up across years. The ROC-AUC here is over all test rows at once
+  all_years <- by_year |>
+    summarise(outcome_fy = "All years", across(c(rows, crossers, expected_crossers, contains("_top_")), sum)) |>
+    bind_cols(score_rows(test) |> select(contains("auc")))
+  results <- bind_rows(by_year, all_years)
+}
+```
+
+`r if (!scorable) "**No test rows have a known next year, so the model can't be scored.** The data needs the year after a giving year to see who crossed. The ranked list below is still written." else ""`
+
+```{r show-scores, eval = scorable}
+results |>
+  select(outcome_fy, rows, crossers, contains("roc_auc"), contains("never"), contains("pr_auc")) |>
+  kable(digits = 3, format.args = list(big.mark = ","),
+        caption = "ROC-AUC and PR-AUC by outcome year: the saved model against the rule. The business target is a ROC-AUC of 0.75")
+
+results |>
+  select(outcome_fy, crossers, contains("_top_")) |>
+  kable(digits = 1, format.args = list(big.mark = ","),
+        caption = "Crossers caught in the top names, against a random list of the same size. The business target is three times random")
+
+results |>
+  transmute(outcome_fy, crossers, expected_crossers, ratio = expected_crossers / crossers) |>
+  kable(digits = 2, format.args = list(big.mark = ","),
+        caption = "Crossers the saved model expected against crossers seen")
+```
+
+**How to read this.**
+
+- ROC-AUC is the chance that a random crosser scores above a random non-crosser. 0.5 is a coin flip.
+- The rule is the bar to beat. On the synthetic data the model was only a small step above it.
+- The never-in-band columns score only people never in the band before. There the rule has less to go on.
+- Expected against seen checks the base chance itself, not the order. The model was fit on synthetic data, and its trial-years term raises every chance from giving year FY2022 on. So a ratio far from 1 is likely on real data, and it does not change the order within a year (inferred).
+
+# The ranked list
+
+```{r ranked-list}
+# Everyone under $1,200 in the last full year, scored for the next year. The gain uses Model 2's saved odds ratio
+uplift <- function(p0, log_or) plogis(qlogis(p0) + log_or) - p0
+list_fy <- last_full_fy + 1
+ranked <- rows |>
+  filter(fiscal_year == last_full_fy) |>
+  transmute(constituent_id, giving_year = fiscal_year, total, level, ever_in_band = yrs_band > 0,
+            base_chance = p, gain_from_contact = uplift(p, model1$contact_log_odds_ratio)) |>
+  arrange(desc(gain_from_contact), constituent_id) |>
+  mutate(rank = row_number())
+list_file <- file.path(out_dir, paste0("model1_list_FY", list_fy, ".csv"))
+write_csv(ranked, list_file)
+
+# The list by giving level, with no ids
+ranked |>
+  summarise(people = n(), mean_base_chance_pct = 100 * mean(base_chance), expected_crossers = sum(base_chance), .by = level) |>
+  arrange(level) |>
+  kable(digits = 2, format.args = list(big.mark = ","), caption = paste0("The FY", list_fy, " list by giving level"))
+```
+
+The list of `r format(nrow(ranked), big.mark = ",")` people for FY`r list_fy` is in `r list_file`. It is sorted by the gain from contact, as in `model_final.qmd`.
+
+# What was used
+
+```{r model-used}
+tibble(fit_outcome_years = paste(model1$outcome_years, collapse = " to "),
+       fit_rows = model1$training_rows, fit_crossers = model1$training_crossers,
+       contact_odds_ratio = exp(model1$contact_log_odds_ratio)) |>
+  kable(digits = 2, format.args = list(big.mark = ","), caption = "The saved fit (from the synthetic data)")
+```
