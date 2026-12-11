@@ -2,6 +2,10 @@
 
 Team workspace for the IS 6813 capstone. The data is synthetic; see the data repo's README.
 
+## Project Overview
+Following the loss of approximately $2.2 million in annual federal funding, our group explored how PBS Utah could increase donor contributions and better allocate its fundraising resources. Our project focused on band crossers, defined as donors who contributed less than $1,200 one year and between $1,200 and $25,000 the following year. Using simulated data provided by the University of Utah's MSBA program, we found that simple sorting performed nearly as well as logistic regression. We then explored uplift modeling to identify donors most likely to cross into the band because of outreach. Donors contributing between $600 and $1,199 annually showed the strongest estimated response. We recommend that PBS Utah use its own donor data to rank potential band crossers, randomly assign treatment and control groups, and evaluate giving outcomes the following year. Repeating this process annually could help PBS Utah refine its uplift model, determine an appropriate outreach threshold, increase donor contributions, and make better use of gift officer time.
+
+
 ## Layout
 
 | Folder | What goes here |
