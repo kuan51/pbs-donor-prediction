@@ -1,7 +1,7 @@
 # Dashboard
 
 The website's front page (`index.qmd`, a Quarto dashboard) and its Team Notebooks page (`notebooks.qmd`).
-Every number on the site comes from `team/rex/model_final.qmd`, on synthetic data. No figure is typed by hand.
+Every number on the site comes from `team/rex/model_final.qmd` on synthetic data, or from `build_data.R` (the set-aside marks and the power simulation). No figure is typed into the pages. The power simulation's two odds ratios, 4.12 and 1.92, are typed in `build_data.R`, which stops if they differ from `model_final`'s.
 
 ## Build, from the project root
 

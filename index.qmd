@@ -62,9 +62,9 @@ scale <- with_call * 2
 div(class = "bars",
     p(class = "muted", paste("The same", s("cutoff"), "donors, next year")),
     p(class = "bar-label", "Without calls"),
-    bar("gray", pct_width(no_call, scale), paste(s("no_call"), "upgrade")),
+    bar("gray", pct_width(no_call, scale), paste(s("no_call"), "upgrades")),
     p(class = "bar-label", "With calls"),
-    bar("main", pct_width(with_call, scale), paste(s("with_call"), "upgrade")),
+    bar("main", pct_width(with_call, scale), paste(s("with_call"), "upgrades")),
     div(class = "bracket", style = paste0("margin-left:", sprintf("%.1f%%", 100 * no_call / scale), ";", pct_width(with_call - no_call, scale)),
         paste0("+", s("added"), " from the calls")))
 ```
@@ -90,7 +90,7 @@ tagList(
       span(id = "list-info", class = "small")),
   div(class = "table-wrap",
       tags$table(id = "list-table", class = "list", `data-cutoff` = val("cutoff"),
-                 `data-line` = paste0("Line at ", s("cutoff"), ": the last donor who gave $600 or more. Over the next ",
+                 `data-line` = paste0("Line at ", s("cutoff"), ": the last donor who gave $600 to $1,199. Over the next ",
                                       s("half_names"), " names, what a call adds falls by half."),
                  tags$thead(tags$tr(tags$th("Rank"), tags$th(class = "l", "Donor ID"), tags$th(class = "l", "Gave This Year"),
                                     tags$th("Chance to Upgrade", tags$br(), "Without a Call"), tags$th("With a Call"),
