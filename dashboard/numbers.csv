@@ -70,5 +70,5 @@
 "power_weak_or","5","Weak call effect used in the power simulation (odds ratio)",1.92,"1.92","build_data.R: or_weak"
 "power_trial_or","5","Simulated call effect used in the power simulation (odds ratio)",4.12,"4.12","build_data.R: or_trial"
 "or","5","Odds ratio of a call",4.11574494029635,"4.12","model_final.qmd, section 'The cut-off on the dashboard': values.csv odds_ratio"
-"or_low","5","Odds ratio, low end (clustered by person)",1.9218381925978,"1.9","model_final.qmd, section 'The cut-off on the dashboard': values.csv odds_ratio_low"
-"or_high","5","Odds ratio, high end (clustered by person)",8.8141428757213,"8.8","model_final.qmd, section 'The cut-off on the dashboard': values.csv odds_ratio_high"
+"or_low","5","Odds ratio, low end (clustered by person)",1.9218381925978,"1.92","model_final.qmd, section 'The cut-off on the dashboard': values.csv odds_ratio_low"
+"or_high","5","Odds ratio, high end (clustered by person)",8.8141428757213,"8.81","model_final.qmd, section 'The cut-off on the dashboard': values.csv odds_ratio_high"

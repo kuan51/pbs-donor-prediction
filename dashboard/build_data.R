@@ -22,7 +22,7 @@ set.seed(20261213)
 set_aside <- sample(cutoff, round(cutoff / 4))
 top$next_year <- ifelse(top$rank > cutoff, "", ifelse(top$rank %in% set_aside, "Set aside", "Call"))
 
-# Power of a yearly test on the top names, a quarter set aside: a re-run of the professor-feedback simulation
+# Power of a yearly test on the top names, a quarter set aside: a re-run of the team's earlier power simulation (2026-11-30)
 sim_power <- function(p0, held_share, odds_ratio, sims = 1000) {
   lp0 <- qlogis(p0); n <- length(p0); n_held <- round(held_share * n)
   mean(vapply(seq_len(sims), function(i) {
@@ -35,7 +35,7 @@ sim_power <- function(p0, held_share, odds_ratio, sims = 1000) {
   }, logical(1)))
 }
 # The simulated test's odds ratio and the low end of its range, to two decimals as the professor-feedback grid used them.
-# Same seed and loop order as dashboard-plan/checks/power_quarter.R, so the draws match that run
+# Same seed and loop order as the 2026-12-13 check run of that simulation, so the draws match it
 or_trial <- 4.12
 or_weak <- 1.92
 stopifnot(round(v[["odds_ratio"]], 2) == or_trial, round(v[["odds_ratio_low"]], 2) == or_weak)
@@ -128,8 +128,8 @@ add("power_trial_1", "5", "Chance a test confirms the simulated effect (OR 4.12)
 add("power_weak_or", "5", "Weak call effect used in the power simulation (odds ratio)", or_weak, sprintf("%.2f", or_weak), "build_data.R: or_weak")
 add("power_trial_or", "5", "Simulated call effect used in the power simulation (odds ratio)", or_trial, sprintf("%.2f", or_trial), "build_data.R: or_trial")
 add("or", "5", "Odds ratio of a call", v[["odds_ratio"]], sprintf("%.2f", v[["odds_ratio"]]), mf("values.csv odds_ratio"))
-add("or_low", "5", "Odds ratio, low end (clustered by person)", v[["odds_ratio_low"]], one(v[["odds_ratio_low"]]), mf("values.csv odds_ratio_low"))
-add("or_high", "5", "Odds ratio, high end (clustered by person)", v[["odds_ratio_high"]], one(v[["odds_ratio_high"]]), mf("values.csv odds_ratio_high"))
+add("or_low", "5", "Odds ratio, low end (clustered by person)", v[["odds_ratio_low"]], sprintf("%.2f", v[["odds_ratio_low"]]), mf("values.csv odds_ratio_low"))
+add("or_high", "5", "Odds ratio, high end (clustered by person)", v[["odds_ratio_high"]], sprintf("%.2f", v[["odds_ratio_high"]]), mf("values.csv odds_ratio_high"))
 
 reg <- do.call(rbind, reg)
 stopifnot(!anyDuplicated(reg$key), !anyNA(reg$shown), length(set_aside) == round(cutoff / 4))
@@ -138,11 +138,12 @@ write.csv(reg, "dashboard/numbers.csv", row.names = FALSE)
 # The rows the page's JavaScript draws: the example list and the running total for the slider
 writeLines(jsonlite::toJSON(data.frame(rank = top$rank, id = top$constituent_id, level = top$level,
                                        p0 = half_up(100 * top$p0, 1), p1 = half_up(100 * top$p1, 1),
-                                       adds = half_up(100 * top$gain, 1), next_year = top$next_year)),
+                                       adds = half_up(100 * top$gain, 1), next_year = top$next_year), digits = NA),
            file.path(out, "list.json"))
-writeLines(jsonlite::toJSON(data.frame(k = curve$names_contacted, added = half_up(curve$added, 2),
+# added keeps six decimals, because the page rounds it for display and a second rounding showed 33.49993 as 34
+writeLines(jsonlite::toJSON(data.frame(k = curve$names_contacted, added = half_up(curve$added, 6),
                                        adds = half_up(100 * top$gain, 1),
                                        credit = half_up(curve$added * v[["dollars_per_added"]], -2),
-                                       own = half_up(curve$added * v[["own_dollars_per_added"]], -2))),
+                                       own = half_up(curve$added * v[["own_dollars_per_added"]], -2)), digits = NA),
            file.path(out, "curve.json"))
 cat("Wrote", nrow(reg), "figures to dashboard/numbers.csv and the list and curve to", out, "\n")
