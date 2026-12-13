@@ -3934,6 +3934,58 @@ stopifnot(title_fits(title))
 
 **The dollar result depends on the cap, and the gain is not shown to last past one year.** With no cap on next year's totals, the trial can't say that all-credit dollars rose (the dollar rows of @fig-outcomes). Two years out the gap between the arms is smaller, and its range includes zero (the last panel of @fig-outcomes). Count the figures above as one year's worth, to be earned again each year.
 
+### The cut-off on the dashboard
+
+::: {.callout-tip collapse="true" title="For analysts: the dashboard's read-offs, and the files this section writes for it"}
+The project's dashboard reads its figures from files this section writes, so no figure on it is typed by hand. The list file holds person ids, so it is written to a file and not printed here.
+
+```{r dashboard-figures}
+# The dashboard's cut-off: the last name on the FY2027 list who gave $600 to $1,199 in FY2026
+dash_cutoff <- max(which(fy2027$level == "$600-1,199"))
+dash_top <- head(fy2027, dash_cutoff)
+# Check: with one odds ratio for everyone, the top names by gain are the top names by base chance
+stopifnot(setequal(dash_top$constituent_id, head(arrange(fy2027, desc(p0), constituent_id), dash_cutoff)$constituent_id))
+
+# Read-offs down the list: band givers with no contact and with contact, what contact adds, what the last name adds,
+# and the dollars at the trial's dollars for each added band giver
+dash_readoffs <- added_curve |>
+  filter(names_contacted %in% c(150, 500, dash_cutoff, 1000)) |>
+  transmute(names = names_contacted, no_contact, with_contact = no_contact + added, added,
+            last_name_adds_points = 100 * fy2027$gain[names_contacted],
+            all_credit_dollars = added * dollars_per_added, own_dollars = added * own_dollars_per_added)
+dash_at <- filter(dash_readoffs, names == dash_cutoff)
+dash_readoffs |>
+  kable(digits = c(0, 1, 1, 1, 1, 0, 0), format.args = list(big.mark = ","),
+        caption = "The dashboard's read-offs down the FY2027 list")
+
+# The files the dashboard reads: the top 1,000 names, the added band givers down them, the trial by tier, and single values
+dash_dir <- "team/rex/model_final_dashboard"
+dir.create(dash_dir, showWarnings = FALSE)
+head(fy2027, 1000) |>
+  transmute(rank = row_number(), constituent_id, level, p0, p1 = p0 + gain, gain) |>
+  write_csv(file.path(dash_dir, "list.csv"))
+added_curve |>
+  filter(names_contacted <= 1000) |>
+  select(names_contacted, no_contact, added) |>
+  write_csv(file.path(dash_dir, "curve.csv"))
+tier_table |>
+  select(tier, held_events, held_n, contacted_events, contacted_n, effect, low, high) |>
+  write_csv(file.path(dash_dir, "trial.csv"))
+odds_ratio_row <- ratio_row(or_fit, "x")
+tibble(name = c("cutoff", "list_people", "all_names_added", "dollars_per_added", "own_dollars_per_added",
+                "odds_ratio", "odds_ratio_low", "odds_ratio_high", "turning_point", "above_turning_point",
+                "trial_nominations", "trial_shortlists"),
+       value = c(dash_cutoff, nrow(fy2027), last(added_curve$added), dollars_per_added, own_dollars_per_added,
+                 odds_ratio_row$estimate, odds_ratio_row$low, odds_ratio_row$high, turning_point, sum(fy2027$p0 > turning_point),
+                 nrow(adopted), n_distinct(adopted$portfolio_year))) |>
+  write_csv(file.path(dash_dir, "values.csv"))
+```
+:::
+
+**The dashboard draws its line at name `r dash_cutoff`, the last person on the FY2027 list who gave $600 to $1,199 in FY2026.** Above it are all `r sum(dash_top$level == "$600-1,199")` people at that level and `r sum(dash_top$level == "$250-599")` who gave $250 to $599. With no contact, about `r round(dash_at$no_contact)` of them are expected to reach the band. If the trial's gap is crossing added (@fig-crossers-by-year), contacting all of them is expected to bring that to about `r round(dash_at$with_contact)`, so contact adds about `r round(dash_at$added)` band givers (@fig-added-curve). At the trial's dollars for each added band giver, that is about `r scales::dollar(dash_at$all_credit_dollars, accuracy = 100)` counting all credit and `r scales::dollar(dash_at$own_dollars, accuracy = 100)` in own money, for one year and before any cost.
+
+**The line is not a cliff.** A contact adds `r sprintf("%.1f", 100 * fy2027$gain[dash_cutoff])` points to the chance of name `r dash_cutoff`, `r sprintf("%.1f", 100 * fy2027$gain[dash_cutoff + 1])` to name `r dash_cutoff + 1` and `r sprintf("%.1f", 100 * fy2027$gain[600])` to name 600. With one odds ratio for everyone, these `r dash_cutoff` names are also the top `r dash_cutoff` by base chance. So the trial does not change who is on the list. It says what each contact is worth and where to stop.
+
 ::: {.callout-important title="How sure are we"}
 - **Measured.** Computed in this data and confirmed by R: the trial's dollar gaps between the arms (@fig-outcomes). In FY2026, `r of_n(reached_by_credit$only_with_credit[1], reached_by_credit$band_givers[1])` band givers reached the band only through a credit, and so did `r of_n(reached_by_credit$only_with_credit[2], reached_by_credit$band_givers[2])` contacted nominees who reached it.
 - **Inferred.** Reasoned from measured results: the two models project that contacting the top 149 names adds about `r round(list_value$added_by_contact[1])` band givers (range `r round(added_range$low[1])` to `r round(added_range$high[1])`) and the top 658 about `r round(top_value$added[2])` (range `r round(added_range$low[2])` to `r round(added_range$high[2])`). These are projections for FY2027 and not counts seen, and each range covers the odds ratio alone. So are the dollars built on them. The list helps and does not close the shortfall. The list's gain probably comes from sending contacts near the band. The value has to be earned again each year. The dollars a contact is expected to add are break-even costs and not costs.

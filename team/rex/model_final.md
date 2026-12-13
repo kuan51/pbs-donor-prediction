@@ -3042,6 +3042,44 @@ out the gap between the arms is smaller, and its range includes zero
 <a href="#fig-outcomes" class="quarto-xref">Figure 25</a>). Count the
 figures above as one year’s worth, to be earned again each year.
 
+### The cut-off on the dashboard
+
+> [!TIP]
+>
+> ### For analysts: the dashboard’s read-offs, and the files this section writes for it
+>
+> The project’s dashboard reads its figures from files this section
+> writes, so no figure on it is typed by hand. The list file holds
+> person ids, so it is written to a file and not printed here.
+>
+> | names | no_contact | with_contact | added | last_name_adds_points | all_credit_dollars | own_dollars |
+> |---:|---:|---:|---:|---:|---:|---:|
+> | 150 | 21.8 | 55.8 | 34.1 | 14.0 | 48,971 | 14,488 |
+> | 500 | 33.8 | 100.0 | 66.2 | 4.0 | 95,199 | 28,164 |
+> | 520 | 34.0 | 101.0 | 67.0 | 4.0 | 96,351 | 28,505 |
+> | 1,000 | 36.8 | 112.1 | 75.4 | 1.4 | 108,356 | 32,056 |
+>
+> The dashboard’s read-offs down the FY2027 list
+
+**The dashboard draws its line at name 520, the last person on the
+FY2027 list who gave \$600 to \$1,199 in FY2026.** Above it are all 482
+people at that level and 38 who gave \$250 to \$599. With no contact,
+about 34 of them are expected to reach the band. If the trial’s gap is
+crossing added
+(<a href="#fig-crossers-by-year" class="quarto-xref">Figure 13</a>),
+contacting all of them is expected to bring that to about 101, so
+contact adds about 67 band givers
+(<a href="#fig-added-curve" class="quarto-xref">Figure 30</a>). At the
+trial’s dollars for each added band giver, that is about \$96,400
+counting all credit and \$28,500 in own money, for one year and before
+any cost.
+
+**The line is not a cliff.** A contact adds 4.0 points to the chance of
+name 520, 3.9 to name 521 and 2.0 to name 600. With one odds ratio for
+everyone, these 520 names are also the top 520 by base chance. So the
+trial does not change who is on the list. It says what each contact is
+worth and where to stop.
+
 > [!IMPORTANT]
 >
 > ### How sure are we
@@ -3761,61 +3799,62 @@ compare them with your own.
 
     Code source: team/rex/model.qmd at commit 68004e6 
 
-    R version 4.6.1 (2026-06-24 ucrt)
-    Platform: x86_64-w64-mingw32/x64
-    Running under: Windows 11 x64 (build 26200)
+    R version 4.3.3 (2024-02-29)
+    Platform: x86_64-pc-linux-gnu (64-bit)
+    Running under: Ubuntu 24.04.5 LTS
 
     Matrix products: default
-      LAPACK version 3.12.1
+    BLAS:   /usr/lib/x86_64-linux-gnu/blas/libblas.so.3.12.0 
+    LAPACK: /usr/lib/x86_64-linux-gnu/lapack/liblapack.so.3.12.0
 
     locale:
-    [1] LC_COLLATE=English_United States.utf8 
-    [2] LC_CTYPE=English_United States.utf8   
-    [3] LC_MONETARY=English_United States.utf8
-    [4] LC_NUMERIC=C                          
-    [5] LC_TIME=English_United States.utf8    
+    [1] C
 
-    time zone: America/Denver
-    tzcode source: internal
+    time zone: Etc/UTC
+    tzcode source: system (glibc)
 
     attached base packages:
     [1] stats     graphics  grDevices utils     datasets  methods   base     
 
     other attached packages:
-     [1] patchwork_1.3.2       marginaleffects_1.0.0 lmtest_0.9-40        
-     [4] zoo_1.8-15            sandwich_3.1-1        estimatr_2.0.1       
-     [7] caret_7.0-1           lattice_0.22-9        knitr_1.51           
-    [10] lubridate_1.9.5       forcats_1.0.1         stringr_1.6.0        
-    [13] dplyr_1.2.1           purrr_1.2.2           readr_2.2.0          
-    [16] tidyr_1.3.2           tibble_3.3.1          ggplot2_4.0.3        
-    [19] tidyverse_2.0.0      
+     [1] patchwork_1.2.0        marginaleffects_0.18.0 lmtest_0.9-40         
+     [4] zoo_1.8-12             sandwich_3.1-0         estimatr_1.0.2        
+     [7] caret_6.0-94           lattice_0.22-5         knitr_1.45            
+    [10] lubridate_1.9.3        forcats_1.0.0          stringr_1.5.1         
+    [13] dplyr_1.1.4            purrr_1.0.2            readr_2.1.5           
+    [16] tidyr_1.3.1            tibble_3.2.1           ggplot2_3.4.4         
+    [19] tidyverse_2.0.0       
 
     loaded via a namespace (and not attached):
-     [1] tidyselect_1.2.1     timeDate_4052.112    farver_2.1.2        
-     [4] S7_0.2.2             fastmap_1.2.0        pacman_0.5.1        
-     [7] pROC_1.19.0.1        digest_0.6.39        rpart_4.1.27        
-    [10] timechange_0.4.0     lifecycle_1.0.5      survival_3.8-6      
-    [13] magrittr_2.0.5       compiler_4.6.1       rlang_1.3.0         
-    [16] tools_4.6.1          yaml_2.3.12          data.table_1.18.4   
-    [19] labeling_0.4.3       plyr_1.8.9           RColorBrewer_1.1-3  
-    [22] withr_3.0.3          nnet_7.3-20          grid_4.6.1          
-    [25] stats4_4.6.1         future_1.70.0        globals_0.19.1      
-    [28] scales_1.4.0         iterators_1.0.14     MASS_7.3-65         
-    [31] insight_1.7.0        cli_3.6.6            rmarkdown_2.31      
-    [34] ragg_1.5.2           generics_0.1.4       otel_0.2.0          
-    [37] future.apply_1.20.2  reshape2_1.4.5       tzdb_0.5.0          
-    [40] splines_4.6.1        parallel_4.6.1       vctrs_0.7.3         
-    [43] hardhat_1.4.3        Matrix_1.7-5         jsonlite_2.0.0      
-    [46] hms_1.1.4            Formula_1.2-5        listenv_1.0.0       
-    [49] systemfonts_1.3.2    foreach_1.5.2        gower_1.0.2         
-    [52] recipes_1.3.3        glue_1.8.1           parallelly_1.47.0   
-    [55] codetools_0.2-20     stringi_1.8.7        gtable_0.3.6        
-    [58] pillar_1.11.1        htmltools_0.5.9      ipred_0.9-15        
-    [61] lava_1.9.1           R6_2.6.1             textshaping_1.0.5   
-    [64] evaluate_1.0.5       backports_1.5.1      class_7.3-23        
-    [67] Rcpp_1.1.1-1.1       checkmate_2.3.4      nlme_3.1-169        
-    [70] prodlim_2026.03.11   xfun_0.59            pkgconfig_2.0.3     
-    [73] ModelMetrics_1.2.2.2
+     [1] pROC_1.18.5          rlang_1.1.3          magrittr_2.0.3      
+     [4] multcomp_1.4-25      compiler_4.3.3       systemfonts_1.0.5   
+     [7] vctrs_0.6.5          reshape2_1.4.4       pkgconfig_2.0.3     
+    [10] crayon_1.5.2         fastmap_1.1.1        backports_1.4.1     
+    [13] labeling_0.4.3       utf8_1.2.4           rmarkdown_2.25      
+    [16] prodlim_2023.08.28   tzdb_0.4.0           ragg_1.2.7          
+    [19] bit_4.0.5            xfun_0.41            jsonlite_1.8.8      
+    [22] recipes_1.0.9        parallel_4.3.3       R6_2.5.1            
+    [25] stringi_1.8.3        parallelly_1.37.1    rpart_4.1.23        
+    [28] estimability_1.4.1   Rcpp_1.0.12          iterators_1.0.14    
+    [31] future.apply_1.11.1  pacman_0.5.1         Matrix_1.6-5        
+    [34] splines_4.3.3        nnet_7.3-19          timechange_0.3.0    
+    [37] tidyselect_1.2.0     yaml_2.3.8           timeDate_4032.109   
+    [40] codetools_0.2-19     listenv_0.9.1        plyr_1.8.9          
+    [43] withr_2.5.0          coda_0.19-4.1        evaluate_0.23       
+    [46] future_1.33.1        survival_3.5-8       pillar_1.9.0        
+    [49] checkmate_2.3.1      foreach_1.5.2        stats4_4.3.3        
+    [52] insight_0.19.8       generics_0.1.3       vroom_1.6.5         
+    [55] hms_1.1.3            munsell_0.5.0        scales_1.3.0        
+    [58] globals_0.16.2       xtable_1.8-4         class_7.3-22        
+    [61] glue_1.7.0           emmeans_1.10.0       tools_4.3.3         
+    [64] data.table_1.14.10   ModelMetrics_1.2.2.2 gower_1.0.1         
+    [67] mvtnorm_1.2-4        grid_4.3.3           ipred_0.9-14        
+    [70] colorspace_2.1-0     nlme_3.1-164         Formula_1.2-5       
+    [73] cli_3.6.2            textshaping_0.3.7    fansi_1.0.5         
+    [76] lava_1.7.3           gtable_0.3.4         digest_0.6.34       
+    [79] TH.data_1.1-2        farver_2.1.1         htmltools_0.5.7     
+    [82] lifecycle_1.0.4      hardhat_1.3.1        bit64_4.0.5         
+    [85] MASS_7.3-60.0.1     
 
 ## D. Claude Code use note
 
