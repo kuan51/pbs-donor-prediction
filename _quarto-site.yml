@@ -11,6 +11,9 @@ project:
     - team/rex/eda.html
     - team/IanChristiansen/pbs_utah_eda.html
     - team/IanChristiansen/Individual_Modeling_IC.html
+    - team/PhanChung/EDA_PhanC.html
+    - team/yutong_he/Yutong_He_Individual_EDA.html
+    - team/yutong_he/yutong_model.html
 
 website:
   title: "Who to Call: A Worked Example"

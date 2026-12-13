@@ -16,7 +16,8 @@ The dashboard shows the result. These are the working notebooks behind it, explo
 | [Exploratory Data Analysis](team/rex/eda.html) | Rex | A first look at the nine clean tables: what one row is, how tables link, and what goes with giving $1,200 to $25,000 |
 | [Exploratory Data Analysis](team/IanChristiansen/pbs_utah_eda.html) | Ian | Ian's exploration of the same data |
 | [Individual Modeling](team/IanChristiansen/Individual_Modeling_IC.html) | Ian | Ian's models of who upgrades |
+| [Exploratory Data Analysis and Modeling](team/PhanChung/EDA_PhanC.html) | Phan | Phan's exploration of the same data, then three models compared and one chosen |
+| [Exploratory Data Analysis](team/yutong_he/Yutong_He_Individual_EDA.html) | Yutong | Yutong's exploration of the same data |
+| [Individual Modeling](team/yutong_he/yutong_model.html) | Yutong | Yutong's models of who reaches $1,200 next year |
 
 Working notebooks on simulated data. Some numbers differ from the dashboard, because each notebook made its own choices. The dashboard's numbers all come from *From Giving Trends to a Contact List*.
-
-More notebooks join this list as each teammate agrees to publish them.

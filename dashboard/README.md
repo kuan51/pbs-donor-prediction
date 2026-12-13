@@ -16,7 +16,9 @@ The site settings live in the `site` profile (`_quarto-site.yml`), so rendering 
 
 - Synthetic data only. The page holds the top 1,000 names of the example list and nothing more.
 - No PBS logo, no PBS Sans, not PBS Blue. Main colour #2E4FA0, Arial, a white top bar, and the footer on every page.
-- A notebook joins the Team Notebooks page only after its owner agrees to publish it.
+- The Team Notebooks page links each teammate's own render as it is. Two were rendered for the site with stored outputs and no re-run:
+  `quarto render team/PhanChung/EDA_PhanC.ipynb --to html -M embed-resources:true` (run on a copy outside the project, then copy the HTML back), and
+  `quarto render team/yutong_he/Yutong_He_Individual_EDA.qmd` (needs the duckdb R package; move the HTML back from `_site/` as in step 1).
 - Before publishing, check every number against `model_final` and the data again.
 
 ## Files
