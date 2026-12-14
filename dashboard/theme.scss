@@ -222,3 +222,9 @@ a.intro-card:hover { border-color: var(--main); box-shadow: 0 4px 12px rgba(31, 
   .timeline .stage.later::before { border-left-style: dotted; }
   .timeline .stage:last-child { padding-bottom: 0.25rem; }
 }
+/* Contents cards carry a number so the reading order is clear in the 3-by-3 grid */
+.intro-toc > p { counter-reset: toc; }
+.intro-toc a.intro-card { counter-increment: toc; }
+.intro-toc a.intro-card .t::before { content: counter(toc); display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem;
+  margin-right: 0.5rem; border-radius: 50%; background: var(--main); color: #FFFFFF; font-size: 0.8rem; vertical-align: 1px; }
+.intro-card .gh { font-size: 0.85rem; color: var(--muted); }

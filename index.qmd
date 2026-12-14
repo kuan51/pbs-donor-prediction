@@ -47,7 +47,7 @@ A capstone project prepared for PBS Utah by four students in the University of U
 ::: {.intro-wrap}
 ## Contents
 
-::: {.intro-grid3}
+::: {.intro-grid3 .intro-toc}
 [[The business problem]{.t} [Why PBS Utah needs new major donors]{.d}](#the-business-problem){.intro-card}
 [[What we did]{.t} [The approach in three steps]{.d}](#what-we-did){.intro-card}
 [[The team]{.t} [Who built it, with their notebooks]{.d}](#the-team){.intro-card}
@@ -109,30 +109,34 @@ The [dashboard](dashboard.html) combines the two into an example call list and a
 
 ::: {.intro-grid4}
 ::: {.intro-card}
-<img class="av" src="https://github.com/ian7764.png?size=160" alt="Ian Christiansen's GitHub profile photo">
+<a href="https://github.com/ian7764"><img class="av" src="https://github.com/ian7764.png?size=160" alt="Ian Christiansen's GitHub profile photo"></a>
 
-**Ian Christiansen**
+**Ian Christiansen**\
+[GitHub: ian7764](https://github.com/ian7764){.gh}
 
 [Exploratory Data Analysis](read/ian-eda.qmd), [Individual Modeling](read/ian-modeling.qmd)
 :::
 ::: {.intro-card}
-<img class="av" src="https://github.com/PhanChung09.png?size=160" alt="Phan Chung's GitHub profile photo">
+<a href="https://github.com/PhanChung09"><img class="av" src="https://github.com/PhanChung09.png?size=160" alt="Phan Chung's GitHub profile photo"></a>
 
-**Phan Chung**
+**Phan Chung**\
+[GitHub: PhanChung09](https://github.com/PhanChung09){.gh}
 
 [Exploratory Data Analysis and Modeling](read/phan-eda-modeling.qmd)
 :::
 ::: {.intro-card}
-<img class="av" src="https://github.com/helen0725.png?size=160" alt="Yutong He's GitHub profile photo">
+<a href="https://github.com/helen0725"><img class="av" src="https://github.com/helen0725.png?size=160" alt="Yutong He's GitHub profile photo"></a>
 
-**Yutong He**
+**Yutong He**\
+[GitHub: helen0725](https://github.com/helen0725){.gh}
 
 [Exploratory Data Analysis](read/yutong-eda.qmd), [Individual Modeling](read/yutong-modeling.qmd)
 :::
 ::: {.intro-card}
-<img class="av" src="https://github.com/kuan51.png?size=160" alt="Rex Linder's GitHub profile photo">
+<a href="https://github.com/kuan51"><img class="av" src="https://github.com/kuan51.png?size=160" alt="Rex Linder's GitHub profile photo"></a>
 
-**Rex Linder**
+**Rex Linder**\
+[GitHub: kuan51](https://github.com/kuan51){.gh}
 
 [From Giving Trends to a Contact List](read/rex-model-final.qmd), [Exploratory Data Analysis](read/rex-eda.qmd)
 :::
