@@ -27,8 +27,8 @@ Following the loss of approximately $2.2 million in annual federal funding, our 
 | `deliverables/` | Group submissions. The final deliverable lives here. |
 | `team/<name>/` | Each person's working notebooks. Rex's are in `team/rex/`. |
 | `data/` | `data_sanitization.qmd` (the cleaning notebook) and `README.md` (how to use the clean tables). |
-| `data/r/` | Clean tables as `.rds` for R, written by `data/data_sanitization.qmd`. Generated, never hand-edited. |
-| `data/py/` | The same clean tables as `.parquet` for Python. Generated, never hand-edited. |
+| `data/r/` | Clean tables as `.rds` for R, written by `data/data_sanitization.qmd`. Built on your computer, never committed. |
+| `data/py/` | The same clean tables as `.parquet` for Python. Built on your computer, never committed. |
 | `reference/` | Data dictionaries, the entity relationship diagram, Q&A notes. |
 
 ## ⚙️ Setup
