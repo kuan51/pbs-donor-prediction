@@ -1,5 +1,5 @@
 // The example list (page 2) and the cut-off you can drag (page 4).
-// Both read JSON blocks that index.qmd embeds from dashboard/data/, written by dashboard/build_data.R.
+// Both read JSON blocks that dashboard.qmd embeds from dashboard/data/, written by dashboard/build_data.R.
 document.addEventListener("DOMContentLoaded", () => {
   const data = id => JSON.parse(document.getElementById(id).textContent);
   listTable(data("list-data"));

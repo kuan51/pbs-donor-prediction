@@ -4,5 +4,5 @@ page-layout: custom
 ---
 
 <!-- The notebook is shown as rendered by its owner, under a bar back to the site; nothing re-runs -->
-<nav class="notebook-bar"><a href="../index.html">← Dashboard</a><a href="../notebooks.html">Team Notebooks</a><span>From Giving Trends to a Contact List</span></nav>
+<nav class="notebook-bar"><a href="../index.html">Home</a><a href="../dashboard.html">Dashboard</a><a href="../notebooks.html">Team Notebooks</a><span>From Giving Trends to a Contact List</span></nav>
 <iframe class="notebook-frame" src="../team/rex/model_final.html" title="From Giving Trends to a Contact List"></iframe>

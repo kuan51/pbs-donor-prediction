@@ -4,5 +4,5 @@ page-layout: custom
 ---
 
 <!-- The notebook is shown as rendered by its owner, under a bar back to the site; nothing re-runs -->
-<nav class="notebook-bar"><a href="../index.html">← Dashboard</a><a href="../notebooks.html">Team Notebooks</a><span>Exploratory Data Analysis and Modeling (Phan)</span></nav>
+<nav class="notebook-bar"><a href="../index.html">Home</a><a href="../dashboard.html">Dashboard</a><a href="../notebooks.html">Team Notebooks</a><span>Exploratory Data Analysis and Modeling (Phan)</span></nav>
 <iframe class="notebook-frame" src="../team/PhanChung/EDA_PhanC.html" title="Exploratory Data Analysis and Modeling (Phan)"></iframe>

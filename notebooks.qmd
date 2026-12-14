@@ -6,7 +6,7 @@ format:
     page-layout: article
 ---
 
-[← Back to the dashboard](index.html)
+[← Home](index.html) · [Dashboard](dashboard.html)
 
 The dashboard shows the result. These are the working notebooks behind it, exploration (EDA) included, for readers who want the detail. Each opens as one page.
 
