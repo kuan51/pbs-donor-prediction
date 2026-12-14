@@ -1,49 +1,141 @@
 ---
-title: "Finding PBS Utah's Next Major Donors"
-subtitle: "IS 6813 Capstone, Group 4, University of Utah, Fall 2026"
+pagetitle: "Finding PBS Utah's Next Major Donors"
 format:
   html:
-    page-layout: article
+    page-layout: custom
     from: markdown-tex_math_dollars
+execute:
+  echo: false
 ---
+
+```{r setup}
+#| include: false
+# The two dashboard figures in the hero come from the register that dashboard/build_data.R writes; none is typed here
+reg <- read.csv("dashboard/numbers.csv")
+s <- function(key) {
+  shown <- reg$shown[reg$key == key]
+  if (length(shown) != 1) stop("dashboard/numbers.csv has no single figure for '", key, "'")
+  shown
+}
+```
+
+::: {.intro-hero}
+::: {.intro-wrap}
+# Finding PBS Utah's Next Major Donors {.unnumbered .unlisted}
+
+[IS 6813 Capstone, Group 4, University of Utah, Fall 2026]{.intro-sub}
 
 A capstone project prepared for PBS Utah by four students in the University of Utah's Master of Science in Business Analytics program. Every donor on this site is simulated.
 
+[See the dashboard](dashboard.html){.btn .intro-btn-light} [Read the notebooks](notebooks.html){.btn .intro-btn-ghost}
+
+::: {.intro-stats}
+::: {.intro-stat}
+[$2.2M]{.n} federal grants in fiscal year 2025, before the cut
+:::
+::: {.intro-stat}
+[`r s("cutoff")`]{.n} calls at the top of the list
+:::
+::: {.intro-stat}
+[+`r s("added")`]{.n} more donors reach $1,200 or more (simulated)
+:::
+:::
+:::
+:::
+
+::: {.intro-section}
+::: {.intro-wrap}
 ## Contents
 
-| Section | What you'll find |
-|---|---|
-| [The business problem](#the-business-problem) | Why PBS Utah needs to find new major donors |
-| [What we did](#what-we-did) | The approach in three steps |
-| [The team](#the-team) | Who built it, with links to each person's notebooks |
-| [Dashboard: Gain](dashboard.html#gain) | What calls to the top of the list add |
-| [Dashboard: Example List](dashboard.html#example-list) | An example call list from simulated donors |
-| [Dashboard: How It Works](dashboard.html#how-it-works) | The test that measured what a call adds |
-| [Dashboard: Where to Stop](dashboard.html#where-to-stop) | How the gain changes as the list gets longer |
-| [Dashboard: Next Steps](dashboard.html#next-steps) | The yearly experiment PBS Utah would run |
-| [Team Notebooks](notebooks.html) | The working notebooks behind the dashboard, EDA included |
+::: {.intro-grid3}
+[[The business problem]{.t} [Why PBS Utah needs new major donors]{.d}](#the-business-problem){.intro-card}
+[[What we did]{.t} [The approach in three steps]{.d}](#what-we-did){.intro-card}
+[[The team]{.t} [Who built it, with their notebooks]{.d}](#the-team){.intro-card}
+[[Dashboard: Gain]{.t} [What calls to the top of the list add]{.d}](dashboard.html#gain){.intro-card}
+[[Dashboard: Example List]{.t} [An example call list from simulated donors]{.d}](dashboard.html#example-list){.intro-card}
+[[Dashboard: How It Works]{.t} [The test that measured what a call adds]{.d}](dashboard.html#how-it-works){.intro-card}
+[[Dashboard: Where to Stop]{.t} [How the gain changes as the list gets longer]{.d}](dashboard.html#where-to-stop){.intro-card}
+[[Dashboard: Next Steps]{.t} [The yearly experiment PBS Utah would run]{.d}](dashboard.html#next-steps){.intro-card}
+[[Team Notebooks]{.t} [The working notebooks behind the dashboard, EDA included]{.d}](notebooks.html){.intro-card}
+:::
+:::
+:::
 
+::: {.intro-section .alt}
+::: {.intro-wrap}
 ## The business problem
 
 PBS Utah relies on donor support to fund its programming and community services. In 2025 the federal government ended funding for public broadcasting: an executive order in May cut it, and Congress rescinded the Corporation for Public Broadcasting's funding in July. PBS Utah's federal grants were about $2.2 million in fiscal year 2025, according to KUED-TV's audited financial statements.
 
 PBS Utah receives many small gifts, and the University of Utah already finds donors who give $25,000 or more. The hard part is the middle: donors who could give $1,200 to $25,000 a year. Gift officers have limited time, so PBS Utah needs a systematic way to decide whom to call.
+:::
+:::
 
+::: {.intro-section}
+::: {.intro-wrap}
 ## What we did
 
-1. **Rank donors.** A model gives each donor who gave under $1,200 a chance of moving into the $1,200 to $25,000 range next year.
-2. **Measure what a call adds.** In a test on the data, a random quarter of each shortlist got no call. Comparing the two groups shows what a call adds.
-3. **Turn it into a plan.** The [dashboard](dashboard.html) combines the two into an example call list and a yearly experiment PBS Utah can run on its real records.
+::: {.intro-grid3}
+::: {.intro-card}
+[1]{.num}
 
-PBS Utah supplied a synthetic dataset built to mirror its real records. No real donor appears anywhere on this site.
+**Rank donors**
 
+A model gives each donor who gave under $1,200 a chance of moving into the $1,200 to $25,000 range next year.
+:::
+::: {.intro-card}
+[2]{.num}
+
+**Measure what a call adds**
+
+In a test on the data, a random quarter of each shortlist got no call. Comparing the two groups shows what a call adds.
+:::
+::: {.intro-card}
+[3]{.num}
+
+**Turn it into a plan**
+
+The [dashboard](dashboard.html) combines the two into an example call list and a yearly experiment PBS Utah can run on its real records.
+:::
+:::
+
+[PBS Utah supplied a synthetic dataset built to mirror its real records. No real donor appears anywhere on this site.]{.intro-note}
+:::
+:::
+
+::: {.intro-section .alt}
+::: {.intro-wrap}
 ## The team
 
-| Name | Notebooks |
-|---|---|
-| Ian Christiansen | [Exploratory Data Analysis](read/ian-eda.qmd), [Individual Modeling](read/ian-modeling.qmd) |
-| Phan Chung | [Exploratory Data Analysis and Modeling](read/phan-eda-modeling.qmd) |
-| Yutong He | [Exploratory Data Analysis](read/yutong-eda.qmd), [Individual Modeling](read/yutong-modeling.qmd) |
-| Rex Linder | [From Giving Trends to a Contact List](read/rex-model-final.qmd), [Exploratory Data Analysis](read/rex-eda.qmd) |
+::: {.intro-grid4}
+::: {.intro-card}
+[IC]{.av}
 
-[See the dashboard](dashboard.html){.btn .btn-primary} [Read the notebooks](notebooks.html){.btn .btn-outline-primary}
+**Ian Christiansen**
+
+[Exploratory Data Analysis](read/ian-eda.qmd), [Individual Modeling](read/ian-modeling.qmd)
+:::
+::: {.intro-card}
+[PC]{.av}
+
+**Phan Chung**
+
+[Exploratory Data Analysis and Modeling](read/phan-eda-modeling.qmd)
+:::
+::: {.intro-card}
+[YH]{.av}
+
+**Yutong He**
+
+[Exploratory Data Analysis](read/yutong-eda.qmd), [Individual Modeling](read/yutong-modeling.qmd)
+:::
+::: {.intro-card}
+[RL]{.av}
+
+**Rex Linder**
+
+[From Giving Trends to a Contact List](read/rex-model-final.qmd), [Exploratory Data Analysis](read/rex-eda.qmd)
+:::
+:::
+:::
+:::
