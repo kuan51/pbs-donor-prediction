@@ -73,6 +73,7 @@
 "chance_hits_149","3","Top 149 a year over the test years: chance_hits_149",3.09430545134198,"3","model_final.qmd, section 'The cut-off on the dashboard': values.csv chance_hits_149"
 "list_people","4","Names on the whole list",38221,"38,221","model_final.qmd, section 'The cut-off on the dashboard': values.csv list_people"
 "list_added","4","Upgrades added if every name is called",106.728551307358,"107","model_final.qmd, section 'The cut-off on the dashboard': values.csv all_names_added"
+"share_all","4","Share of the all-names gain the cut-off brings (%)",62.7933867683363,"63%","build_data.R: added at the cut-off / list_added"
 "added_150","4 (slider)","Upgrades added at 150 calls",34.0627430093291,"34","model_final.qmd, section 'The cut-off on the dashboard': curve.csv added"
 "adds_150","4 (slider)","What call 150 adds (points)",14.0233245472864,"14.0","model_final.qmd, section 'The cut-off on the dashboard': list.csv gain"
 "credit_150","4 (slider)","Credited giving added at 150 calls",48971.2802309949,"$49,000","model_final.qmd, section 'The cut-off on the dashboard': curve.csv added x values.csv dollars_per_added"
