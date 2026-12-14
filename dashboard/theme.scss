@@ -85,6 +85,26 @@ tr.below .adds .bar { background: var(--gray); }
 .step .h { font-size: 1.15rem; font-weight: bold; margin: 0.15rem 0; }
 .step .v { font-weight: bold; color: var(--main); margin-top: 0.3rem; }
 .step.later { border-top-style: dashed; }
+// A step's detail, closed by default; Quarto resets paragraph margins, so these need !important
+details.more { margin-top: 0.75rem; border-top: 1px solid var(--line); padding-top: 0.5rem; font-size: 0.95rem; line-height: 1.5; }
+details.more summary { cursor: pointer; color: var(--main); font-weight: bold; list-style: none; }
+details.more summary::-webkit-details-marker { display: none; }
+details.more summary::before { content: "\25B8"; display: inline-block; width: 1.1em; transition: transform 0.15s; }
+details.more[open] summary::before { transform: rotate(90deg); }
+details.more p, details.more ol, details.more table { margin: 0.6rem 0 0 !important; }
+details.more ol { padding-left: 1.25rem; }
+details.more li + li { margin-top: 0.25rem; }
+details.more table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+details.more th, details.more td { padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--line); text-align: right; }
+details.more th:first-child, details.more td:first-child { text-align: left; padding-left: 0; }
+details.more .cap { font-size: 0.85rem; color: var(--muted); }
+// Same boost card: three example donors
+.boost-ex h4 { font-size: 1rem; font-weight: bold; margin: 1.25rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); }
+.boost-ex table { border-collapse: collapse; width: 100%; margin-top: 0.6rem; }
+.boost-ex th, .boost-ex td { padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--line); text-align: right; }
+.boost-ex th:first-child, .boost-ex td:first-child { text-align: left; padding-left: 0; }
+.boost-ex td b { color: var(--main); white-space: nowrap; }
+.boost-ex p { margin: 0.6rem 0 0 !important; }
 .group { margin-bottom: 1rem; }
 .group .g { font-weight: bold; }
 .group .g span { font-weight: normal; color: var(--muted); }

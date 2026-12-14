@@ -126,14 +126,57 @@ head_card(paste("A call added", s("all_gain"), "points to the chance of upgradin
 
 ::: {.card}
 ```{r}
-step <- function(n, h, t, v) div(class = "step", div(class = "n", paste("STEP", n)), div(class = "h", h), div(t), div(class = "v", v))
+step <- function(n, h, t, v, more) div(class = "step", div(class = "n", paste("STEP", n)), div(class = "h", h), div(t), div(class = "v", v), more)
+# Each step opens to the detail a reader needs to run that step; figures come from the register like the rest of the page
+more <- function(title, ...) tags$details(class = "more", tags$summary(title), ...)
+score_row <- function(name, k) tags$tr(tags$td(name), tags$td(s(paste0("rule_", k))), tags$td(s(paste0("model_", k))))
+more_shortlist <- more("How to build the shortlist",
+  p(tags$b("A simple sort rule."), "No model needed. Sort every donor who gave under $1,200 this year by:"),
+  tags$ol(tags$li("Giving level: $600 to $1,199 first, then $250 to $599, then $1 to $249."),
+          tags$li("Within a level, donors who were ever in the $1,200 to $25,000 range first."),
+          tags$li("Then this year's total, largest first.")),
+  p("The top names are the shortlist."),
+  p(tags$b("A regression model is only slightly better."),
+    paste0("It ranks donors almost the same way. Over ", s("hits_test_years"), " test years its top 149 names a year found ",
+           s("model_hits_149"), " of ", s("hits_crossers"), " upgrades. The rule found ", s("rule_hits_149"),
+           ", and a random list about ", s("chance_hits_149"), ".")),
+  tags$table(tags$tr(tags$th("Score"), tags$th("Rule"), tags$th("Model")), score_row("ROC-AUC", "roc_auc"), score_row("PR-AUC", "pr_auc")),
+  p(class = "cap", paste0("Cross-validated, mean of 50 folds. A list with no skill scores 0.5 on ROC-AUC and ", s("no_skill_pr"), " on PR-AUC.")),
+  p(tags$b("Why PR-AUC is the better test."),
+    paste0("Upgrades are rare, about 1 in ", s("rare_one_in"), " donors a year. ROC-AUC asks if a random upgrader ranks above a random donor ",
+           "who did not upgrade, and both lists almost always get that right, so the scores look alike. PR-AUC asks how many names at the ",
+           "top of the list upgrade, which is the part officers call. There the model's top is about a third purer.")),
+  p("The model's real job is step 3: it gives each donor a chance of upgrading without a call."))
+more_aside <- more("How to set up the test",
+  tags$ol(tags$li("Each year, build the shortlist and split it by officer."),
+          tags$li("Before any calls, a computer sets aside a random quarter of each officer's names. Give each name a random number and set aside the lowest quarter. No one picks."),
+          tags$li("Officers call the rest. Set-aside donors get no officer call that year. Mail and email stay the same for everyone."),
+          tags$li("Record every name: year, officer, called or set aside, and each call's date and result."),
+          tags$li("Keep the draw for the whole year. Don't move names between groups.")),
+  p(tags$b("Why random."),
+    paste0("Officers would pick the donors most likely to give anyway, so the gap would mix their picking with the call. A random draw makes ",
+           "the two groups alike, so the gap is the call. In the simulated test, each shortlist of ", s("shortlist_size"), " had ",
+           s("called_per_list"), " called and ", s("aside_per_list"), " set aside.")))
+more_compare <- more("What to expect",
+  p(paste0("The simulated test, ", s("trial_shortlists"), " shortlists of ", s("shortlist_size"), " names, shows what PBS would see after a year:")),
+  tags$table(tags$tr(tags$th("Group"), tags$th("Upgraded"), tags$th("Share")),
+             tags$tr(tags$td("Called"), tags$td(paste(s("all_called_up"), "of", s("all_called_n"))), tags$td(paste0(s("all_called_pct"), "%"))),
+             tags$tr(tags$td("Set aside"), tags$td(paste(s("all_aside_up"), "of", s("all_aside_n"))), tags$td(paste0(s("all_aside_pct"), "%"))),
+             tags$tr(tags$td("Gap"), tags$td(colspan = "2", paste0(s("all_gain"), " points (range ", s("all_low"), " to ", s("all_high"), ")")))),
+  p(paste0("A call multiplied a donor's odds of upgrading by about ", sprintf("%.1f", val("or")), " (range ", sprintf("%.1f", val("or_low")),
+           " to ", sprintf("%.1f", val("or_high")), "). The range is wide because only ", s("all_aside_up"), " set-aside donors upgraded.")),
+  p(tags$b("One year may not be enough."),
+    HTML(paste0("With ", s("cutoff"), " names a year and a quarter set aside, the chance of a clear result is ", s("power_weak_1"), " after one year, ",
+           s("power_weak_2"), " after two and ", s("power_weak_3"), " after three if the boost is at the low end (odds &times; ", s("power_weak_or"),
+           "). At the measured boost (&times; ", s("power_trial_or"), ") it is ", s("power_trial_1"), " after one year."))),
+  p("Then rank next year's list: each donor's chance without a call, plus the boost, gives what a call adds."))
 div(class = "steps",
     step(1, "Shortlist", paste("Officers shortlist", s("shortlist_size"), "donors at a time."),
-         paste(s("trial_names"), "names on", s("trial_shortlists"), "shortlists")),
+         paste(s("trial_names"), "names on", s("trial_shortlists"), "shortlists"), more_shortlist),
     step(2, "Set aside", "A random quarter of each shortlist gets no call.",
-         paste(s("all_called_n"), "called,", s("all_aside_n"), "set aside")),
+         paste(s("all_called_n"), "called,", s("all_aside_n"), "set aside"), more_aside),
     step(3, "Compare", "A year later, count who moved into the $1,200 to $25,000 range.",
-         paste(s("all_called_up"), "called and", s("all_aside_up"), "set-aside donors did")))
+         paste(s("all_called_up"), "called and", s("all_aside_up"), "set-aside donors did"), more_compare))
 ```
 :::
 
@@ -168,6 +211,12 @@ tagList(p(class = "muted", "Share of donors who moved into the $1,200 to $25,000
 ```{r}
 tagList(
   p(class = "boost", "Same boost for everyone.", tags$br(), "It adds more where the starting chance is higher."),
+  # Three example donors under the one boost (Rex chose this table, 2026-12-13)
+  div(class = "boost-ex", tags$h4("Three donors, one boost"),
+      tags$table(tags$tr(tags$th("Chance without a call"), tags$th("With a call"), tags$th("A call adds")),
+                 lapply(c(1, 5, 10), \(k) tags$tr(tags$td(paste0(k, "%")), tags$td(paste0(s(paste0("ex", k, "_with")), "%")),
+                                                  tags$td(tags$b(paste0("+", s(paste0("ex", k, "_adds")), " points")))))),
+      p(class = "small", HTML(paste0("Each row applies the same boost, odds &times; ", sprintf("%.1f", val("or")), ".")))),
   p(class = "small", paste0("Range for the overall gain: ", s("all_low"), " to ", s("all_high"), " points. ",
                             "The gaps by giving level rest on only ", s("all_aside_up"), " set-aside upgrades."))
 )
