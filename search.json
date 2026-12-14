@@ -1,9 +1,30 @@
 [
   {
-    "objectID": "notebooks.html",
-    "href": "notebooks.html",
-    "title": "Team Notebooks",
-    "section": "",
-    "text": "← Back to the dashboard\nThe dashboard shows the result. These are the working notebooks behind it, exploration (EDA) included, for readers who want the detail. Each opens as one page.\n\n\n\nNotebook\nOwner\nWhat it covers\n\n\n\n\nFrom Giving Trends to a Contact List\nRex\nThe two models behind the dashboard: who is likely to upgrade, what an officer’s call adds, and what that is worth\n\n\nExploratory Data Analysis\nRex\nA first look at the nine clean tables: what one row is, how tables link, and what goes with giving $1,200 to $25,000\n\n\nExploratory Data Analysis\nIan\nIan’s exploration of the same data\n\n\nIndividual Modeling\nIan\nIan’s models of who upgrades\n\n\nExploratory Data Analysis and Modeling\nPhan\nPhan’s exploration of the same data, then three models compared and one chosen\n\n\nExploratory Data Analysis\nYutong He\nYutong’s exploration of the same data\n\n\nIndividual Modeling\nYutong He\nYutong’s models of who reaches $1,200 next year\n\n\n\nWorking notebooks on simulated data. Some numbers differ from the dashboard, because each notebook made its own choices. The dashboard’s numbers all come from From Giving Trends to a Contact List."
+    "objectID": "index.html#contents",
+    "href": "index.html#contents",
+    "title": "Who to Call: A Worked Example",
+    "section": "Contents",
+    "text": "Contents\n\nThe business problem Why PBS Utah needs new major donors What we did The approach in three steps The team Who built it, with their notebooks Dashboard: Gain What calls to the top of the list add Dashboard: Example List An example call list from simulated donors Dashboard: How It Works The test that measured what a call adds Dashboard: Where to Stop How the gain changes as the list gets longer Dashboard: Next Steps The yearly experiment PBS Utah would run Team Notebooks The working notebooks behind the dashboard, EDA included"
+  },
+  {
+    "objectID": "index.html#the-business-problem",
+    "href": "index.html#the-business-problem",
+    "title": "Who to Call: A Worked Example",
+    "section": "The business problem",
+    "text": "The business problem\nPBS Utah relies on donor support to fund its programming and community services. In 2025 the federal government ended funding for public broadcasting: an executive order in May cut it, and Congress rescinded the Corporation for Public Broadcasting’s funding in July. PBS Utah’s federal grants were about $2.2 million in fiscal year 2025, according to KUED-TV’s audited financial statements.\nPBS Utah receives many small gifts, and the University of Utah already finds donors who give $25,000 or more. The hard part is the middle: donors who could give $1,200 to $25,000 a year. Gift officers have limited time, so PBS Utah needs a systematic way to decide whom to call."
+  },
+  {
+    "objectID": "index.html#what-we-did",
+    "href": "index.html#what-we-did",
+    "title": "Who to Call: A Worked Example",
+    "section": "What we did",
+    "text": "What we did\n\n\n1\nRank donors\nA model gives each donor who gave under $1,200 a chance of moving into the $1,200 to $25,000 range next year.\n\n\n2\nMeasure what a call adds\nIn a test on the data, a random quarter of each shortlist got no call. Comparing the two groups shows what a call adds.\n\n\n3\nTurn it into a plan\nThe dashboard combines the two into an example call list and a yearly experiment PBS Utah can run on its real records.\n\n\nPBS Utah supplied a synthetic dataset built to mirror its real records. No real donor appears anywhere on this site."
+  },
+  {
+    "objectID": "index.html#the-team",
+    "href": "index.html#the-team",
+    "title": "Who to Call: A Worked Example",
+    "section": "The team",
+    "text": "The team\n\n\nIC\nIan Christiansen\nExploratory Data Analysis, Individual Modeling\n\n\nPC\nPhan Chung\nExploratory Data Analysis and Modeling\n\n\nYH\nYutong He\nExploratory Data Analysis, Individual Modeling\n\n\nRL\nRex Linder\nFrom Giving Trends to a Contact List, Exploratory Data Analysis"
   }
 ]

@@ -1,11 +1,43 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://kuan51.github.io/pbs-donor-prediction/notebooks.html</loc>
-    <lastmod>2026-12-14T00:04:15.510Z</lastmod>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/read/yutong-modeling.html</loc>
+    <lastmod>2026-12-14T00:51:32.517Z</lastmod>
+  </url>
+  <url>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/read/rex-model-final.html</loc>
+    <lastmod>2026-12-14T00:51:32.517Z</lastmod>
+  </url>
+  <url>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/read/phan-eda-modeling.html</loc>
+    <lastmod>2026-12-14T00:51:32.516Z</lastmod>
+  </url>
+  <url>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/read/ian-eda.html</loc>
+    <lastmod>2026-12-14T00:51:32.516Z</lastmod>
+  </url>
+  <url>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/dashboard.html</loc>
+    <lastmod>2026-12-14T00:51:40.974Z</lastmod>
   </url>
   <url>
     <loc>https://kuan51.github.io/pbs-donor-prediction/index.html</loc>
-    <lastmod>2026-12-13T23:49:06.398Z</lastmod>
+    <lastmod>2026-12-14T01:04:57.311Z</lastmod>
+  </url>
+  <url>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/notebooks.html</loc>
+    <lastmod>2026-12-14T01:05:24.967Z</lastmod>
+  </url>
+  <url>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/read/ian-modeling.html</loc>
+    <lastmod>2026-12-14T00:51:32.516Z</lastmod>
+  </url>
+  <url>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/read/rex-eda.html</loc>
+    <lastmod>2026-12-14T00:51:32.517Z</lastmod>
+  </url>
+  <url>
+    <loc>https://kuan51.github.io/pbs-donor-prediction/read/yutong-eda.html</loc>
+    <lastmod>2026-12-14T00:51:32.517Z</lastmod>
   </url>
 </urlset>
