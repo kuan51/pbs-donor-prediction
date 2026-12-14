@@ -3076,9 +3076,9 @@ any cost.
 
 **The line is not a cliff.** A contact adds 4.0 points to the chance of
 name 520, 3.9 to name 521 and 2.0 to name 600. With one odds ratio for
-everyone, these 520 names are also the top 520 by base chance. So the
-trial does not change who is on the list. It says what each contact is
-worth and where to stop.
+everyone, these 520 names are also the top 520 by base chance. The trial
+therefore does not change who is on the list. It says what each contact
+is worth and where to stop.
 
 > [!IMPORTANT]
 >
