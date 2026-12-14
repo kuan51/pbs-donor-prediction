@@ -8,7 +8,7 @@ The same tables are saved twice:
 | `r/` | `.rds` | R |
 | `py/` | `.parquet` | Python |
 
-The files are stored with Git LFS. Run `git lfs install` once, then `git lfs pull` after cloning.
+The tables are not in this repo: the course says not to put project data on GitHub. Build them on your computer with `quarto render data/data_sanitization.qmd` (see the setup steps in the main README). Git ignores `r/` and `py/`, so they are never committed.
 
 ## Load a table
 

@@ -7,3 +7,7 @@ reference/
 .remember/
 .claude/
 /_site/
+
+# Project data: built locally by data/data_sanitization.qmd, never committed (course rule)
+/data/r/
+/data/py/
