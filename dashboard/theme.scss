@@ -4,18 +4,24 @@ $primary: #2E4FA0;
 $body-color: #1F2933;
 $link-color: #2E4FA0;
 $font-family-sans-serif: Arial, "Liberation Sans", Helvetica, sans-serif;
-$navbar-bg: #FFFFFF;
-$navbar-fg: #5B6573;
-$navbar-hl: #1F2933;
+$navbar-bg: #2E4FA0;
+$navbar-fg: rgba(255, 255, 255, 0.8);
+$navbar-hl: #FFFFFF;
 
 /*-- scss:rules --*/
 :root {
   --main: #2E4FA0; --gray: #8E95A3; --ink: #1F2933; --muted: #5B6573; --line: #E3E6EB;
   --amber-bg: #FDF1D8; --amber: #8A5300; --main-bg: #E8ECF6;
 }
-.navbar { border-bottom: 1px solid var(--line); box-shadow: none; }
-.navbar .navbar-title { color: var(--ink); font-weight: bold; }
-.navbar .nav-link.active { color: var(--ink); font-weight: bold; background: transparent !important; box-shadow: inset 0 -3px 0 var(--main); }
+// The top bar and each page's title band share the front page's blue hero (Rex chose this, 2026-12-13)
+$hero: linear-gradient(135deg, #1F3A80, #2E4FA0 60%, #4A6BC0);
+.navbar { background: $hero !important; border-bottom: 0; box-shadow: none; }
+.navbar .navbar-title { color: #FFFFFF; font-weight: bold; }
+.navbar .nav-link.active { color: #FFFFFF; font-weight: bold; background: transparent !important; box-shadow: inset 0 -3px 0 #FFFFFF; }
+// The first row of every dashboard page is its title; it becomes a full-width blue band under the bar
+.dashboard-page > .bslib-grid > .bslib-grid:first-child { background: $hero; margin: -34px -34px 0 !important; padding: 2rem 34px 1.5rem !important; width: auto !important; }
+.dashboard-page > .bslib-grid > .bslib-grid:first-child .claim { color: #FFFFFF; }
+.dashboard-page > .bslib-grid > .bslib-grid:first-child .sub { color: rgba(255, 255, 255, 0.85); }
 .nav-footer { font-size: 0.8rem; color: var(--muted); }
 
 // Quarto makes every div in a dashboard card a fill container: a flex column that stretches its children.
@@ -26,7 +32,7 @@ $navbar-hl: #1F2933;
 .cell-output-display .list-tools, .cell-output-display .pager { display: flex; flex-direction: row; gap: 0.6rem; }
 .cell-output-display .steps { display: grid; gap: 1rem; }
 // Rows take the height of what they hold, so a short row is not stretched to match a tall one
-.dashboard-page > .bslib-grid { grid-template-rows: none !important; grid-auto-rows: auto !important; }
+.dashboard-page > .bslib-grid { grid-template-rows: none !important; grid-auto-rows: auto !important; flex: 0 0 auto !important; height: auto !important; }
 
 // Page heads: the claim, one line under it, and the page's tag
 .card.head { border: 0; box-shadow: none; background: transparent; }
@@ -197,8 +203,9 @@ a.intro-card:hover { border-color: var(--main); box-shadow: 0 4px 12px rgba(31, 
 
 /* Phone menu: Home and Team Notebooks sit below the tabs as rows of their own, set apart by a line */
 @media (max-width: 767.98px) {
-  .quarto-dashboard-links { display: flex; flex-direction: column; width: 100%; padding: 0.25rem 0 0; margin-top: 0.5rem; border-top: 1px solid var(--line); }
-  .quarto-dashboard-links .quarto-dashboard-link { padding: 0.8rem 0.75rem; color: var(--muted); }
+  .quarto-dashboard-links { display: flex; flex-direction: column; width: 100%; padding: 0.25rem 0 0; margin-top: 0.5rem; border-top: 1px solid rgba(255, 255, 255, 0.3); }
+  .quarto-dashboard-links .quarto-dashboard-link { padding: 0.8rem 0.75rem; color: rgba(255, 255, 255, 0.85); }
+  .dashboard-page > .bslib-grid > .bslib-grid:first-child { padding: 1.5rem 34px 1.25rem !important; }
   .quarto-dashboard #quarto-dashboard-header .navbar .quarto-dashboard-link-text { margin-left: 0; }
 }
 
