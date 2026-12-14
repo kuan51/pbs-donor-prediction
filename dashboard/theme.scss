@@ -105,3 +105,10 @@ tr.below .adds .bar { background: var(--gray); }
   .claim { font-size: 1.35rem; }
   .big { font-size: 5rem; }
 }
+
+// A notebook page: a slim top bar back to the site, and the owner's render filling the rest of the window
+.notebook-bar { display: flex; gap: 1.5rem; align-items: center; height: 52px; padding: 0 1.25rem; border-bottom: 1px solid var(--line); background: #FFFFFF; }
+.notebook-bar a { color: var(--ink); text-decoration: none; font-weight: bold; white-space: nowrap; }
+.notebook-bar a:hover { color: var(--main); }
+.notebook-bar span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notebook-frame { display: block; width: 100%; height: calc(100vh - 53px); border: 0; }

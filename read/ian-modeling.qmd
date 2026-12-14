@@ -1,0 +1,8 @@
+---
+pagetitle: "Individual Modeling (Ian)"
+page-layout: custom
+---
+
+<!-- The notebook is shown as rendered by its owner, under a bar back to the site; nothing re-runs -->
+<nav class="notebook-bar"><a href="../index.html">← Dashboard</a><a href="../notebooks.html">Team Notebooks</a><span>Individual Modeling (Ian)</span></nav>
+<iframe class="notebook-frame" src="../team/IanChristiansen/Individual_Modeling_IC.html" title="Individual Modeling (Ian)"></iframe>
