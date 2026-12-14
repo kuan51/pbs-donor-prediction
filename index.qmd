@@ -255,9 +255,9 @@ tagList(
   div(class = "hd", "LIMITS"),
   tags$ul(class = "limits",
           tags$li(tags$b("Simulated data."), "Every number shows the method, not PBS's donors. Expect weaker results on real records."),
-          tags$li(tags$b("Few set-aside upgrades."), paste0("Only ", s("all_aside_up"), " of ", s("all_aside_n"),
-                  ". The call effect could be about half or double our estimate (odds ratio ", s("or_low"), " to ", s("or_high"), ").")),
-          tags$li(tags$b("Same names as a likely list."), "With one call effect for everyone, the shortlist holds the names a list of likely donors would."),
+          tags$li(tags$b(paste(s("all_aside_up"), "set-aside upgrades.")), paste0("Out of ", s("all_aside_n"), " donors set aside.",
+                  " The call effect could be about half or double our estimate (odds ratio ", s("or_low"), " to ", s("or_high"), ").")),
+          tags$li(tags$b("Same names as a likely list."), "With one call effect for everyone, the shortlist picks the same names as a list of likely donors."),
           tags$li(tags$b("No cost per call yet."), "Where to stop depends on what a call costs PBS."))
 )
 ```
