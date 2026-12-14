@@ -187,3 +187,37 @@ a.intro-card:hover { border-color: var(--main); box-shadow: 0 4px 12px rgba(31, 
   .page-btn, .page-btn.next { flex: 1 1 0; display: flex; align-items: center; justify-content: center; text-align: center;
     white-space: normal; margin-left: 0; padding: 0.55rem 0.5rem; font-size: 0.95rem; line-height: 1.25; }
 }
+
+/* How It Works comparison: label, bar, share, then "x of y" on each row; the gap sits under the bars */
+.cmp-row, .cell-output-display .cmp-row { display: grid; grid-template-columns: 5rem minmax(0, 1fr) 3.4rem 6rem;
+  grid-template-areas: "lab bar val cnt"; align-items: center; gap: 0.5rem; margin: 0.2rem 0; }
+.cmp-lab { grid-area: lab; } .cmp-track { grid-area: bar; } .cmp-row > b { grid-area: val; } .cmp-cnt { grid-area: cnt; }
+.cmp-lab, .cmp-cnt { font-size: 0.85rem; color: var(--muted); }
+.cmp-track .bar { flex: none; }
+.group .cmp-gap { margin: 0.3rem 0 0 5.5rem; padding-left: 0.5rem; border-left: 2px solid var(--main); font-size: 0.9rem; color: var(--main); }
+/* On phones the bar moves under its numbers so it keeps a readable length */
+@media (max-width: 600px) {
+  .cmp-row, .cell-output-display .cmp-row { grid-template-columns: 4.3rem auto minmax(0, 1fr); grid-template-areas: "lab val cnt" ". bar bar";
+    gap: 0.15rem 0.5rem; margin: 0.35rem 0; }
+  .group .cmp-gap { margin-left: 4.8rem; }
+}
+
+/* Next Steps timeline: numbered dots joined by a line, a pill naming each stage; across on wide screens, down on phones */
+.timeline, .cell-output-display .timeline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem; }
+.timeline .stage { position: relative; padding-top: 2.6rem; }
+.timeline .stage::before { content: ""; position: absolute; top: 0.85rem; left: 0; right: -1.5rem; border-top: 3px solid var(--main); }
+.timeline .stage:last-child::before { right: 0; }
+.timeline .stage.later::before { border-top-style: dashed; }
+.stage-dot { position: absolute; top: 0; left: 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem;
+  border-radius: 50%; background: var(--main); color: #FFFFFF; font-weight: bold; box-shadow: 0 0 0 3px #FFFFFF; }
+.timeline .stage.later .stage-dot { background: #FFFFFF; color: var(--main); border: 2px dashed var(--main); }
+.stage-when { display: inline-block; font-size: 0.75rem; font-weight: bold; letter-spacing: 0.06em; padding: 0.15rem 0.6rem; border-radius: 12px;
+  background: var(--main-bg); color: var(--main); }
+.timeline .stage .h { font-size: 1.15rem; font-weight: bold; margin: 0.4rem 0 0.2rem; }
+@media (max-width: 767.98px) {
+  .timeline, .cell-output-display .timeline { grid-template-columns: 1fr; gap: 0; }
+  .timeline .stage { padding: 0 0 1.75rem 2.75rem; }
+  .timeline .stage::before { top: 0; bottom: 0; left: 0.75rem; right: auto; border-top: 0; border-left: 3px solid var(--main); }
+  .timeline .stage.later::before { border-left-style: dotted; }
+  .timeline .stage:last-child { padding-bottom: 0.25rem; }
+}
