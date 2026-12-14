@@ -109,28 +109,28 @@ The [dashboard](dashboard.html) combines the two into an example call list and a
 
 ::: {.intro-grid4}
 ::: {.intro-card}
-[IC]{.av}
+<img class="av" src="https://github.com/ian7764.png?size=160" alt="Ian Christiansen's GitHub profile photo">
 
 **Ian Christiansen**
 
 [Exploratory Data Analysis](read/ian-eda.qmd), [Individual Modeling](read/ian-modeling.qmd)
 :::
 ::: {.intro-card}
-[PC]{.av}
+<img class="av" src="https://github.com/PhanChung09.png?size=160" alt="Phan Chung's GitHub profile photo">
 
 **Phan Chung**
 
 [Exploratory Data Analysis and Modeling](read/phan-eda-modeling.qmd)
 :::
 ::: {.intro-card}
-[YH]{.av}
+<img class="av" src="https://github.com/helen0725.png?size=160" alt="Yutong He's GitHub profile photo">
 
 **Yutong He**
 
 [Exploratory Data Analysis](read/yutong-eda.qmd), [Individual Modeling](read/yutong-modeling.qmd)
 :::
 ::: {.intro-card}
-[RL]{.av}
+<img class="av" src="https://github.com/kuan51.png?size=160" alt="Rex Linder's GitHub profile photo">
 
 **Rex Linder**
 
