@@ -31,7 +31,7 @@ A capstone project prepared for PBS Utah by four students in the University of U
 
 ::: {.intro-stats}
 ::: {.intro-stat}
-[$2.2M]{.n} federal grants in fiscal year 2025, before the cut
+[$2.2M]{.n} gap to close: federal grants lost (fiscal year 2025)
 :::
 ::: {.intro-stat}
 [`r s("cutoff")`]{.n} calls at the top of the list
@@ -65,9 +65,9 @@ A capstone project prepared for PBS Utah by four students in the University of U
 ::: {.intro-wrap}
 ## The business problem
 
-PBS Utah relies on donor support to fund its programming and community services. In 2025 the federal government ended funding for public broadcasting: an executive order in May cut it, and Congress rescinded the Corporation for Public Broadcasting's funding in July. PBS Utah's federal grants were about $2.2 million in fiscal year 2025, according to KUED-TV's audited financial statements.
+PBS Utah has a funding gap to close. Federal funding for public broadcasting ended in 2025, and with it went federal grants worth about $2.2 million in fiscal year 2025, according to KUED-TV's audited financial statements. To keep its programming and community services, PBS Utah has to replace that money, and its own donors are the most likely place to find it.
 
-PBS Utah receives many small gifts, and the University of Utah already finds donors who give $25,000 or more. The hard part is the middle: donors who could give $1,200 to $25,000 a year. Gift officers have limited time, so PBS Utah needs a systematic way to decide whom to call.
+Not every donor can close the gap. Small gifts are many, but each adds little, and the University of Utah already looks after donors who give $25,000 or more. The room to grow is in the middle: donors who could give $1,200 to $25,000 a year. Gift officers can only make so many calls, so PBS Utah needs to know which donors a call is most likely to move up.
 :::
 :::
 
