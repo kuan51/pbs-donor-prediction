@@ -114,7 +114,7 @@ The [dashboard](dashboard.html) combines the two into an example call list and a
 **Ian Christiansen**\
 [GitHub: ian7764](https://github.com/ian7764){.gh}
 
-[Exploratory Data Analysis](read/ian-eda.qmd), [Individual Modeling](read/ian-modeling.qmd)
+[Exploratory Data Analysis](notebook-pages/ian-eda.qmd), [Individual Modeling](notebook-pages/ian-modeling.qmd)
 :::
 ::: {.intro-card}
 <a href="https://github.com/PhanChung09"><img class="av" src="https://github.com/PhanChung09.png?size=160" alt="Phan Chung's GitHub profile photo"></a>
@@ -122,7 +122,7 @@ The [dashboard](dashboard.html) combines the two into an example call list and a
 **Phan Chung**\
 [GitHub: PhanChung09](https://github.com/PhanChung09){.gh}
 
-[Exploratory Data Analysis and Modeling](read/phan-eda-modeling.qmd)
+[Exploratory Data Analysis and Modeling](notebook-pages/phan-eda-modeling.qmd)
 :::
 ::: {.intro-card}
 <a href="https://github.com/helen0725"><img class="av" src="https://github.com/helen0725.png?size=160" alt="Yutong He's GitHub profile photo"></a>
@@ -130,7 +130,7 @@ The [dashboard](dashboard.html) combines the two into an example call list and a
 **Yutong He**\
 [GitHub: helen0725](https://github.com/helen0725){.gh}
 
-[Exploratory Data Analysis](read/yutong-eda.qmd), [Individual Modeling](read/yutong-modeling.qmd)
+[Exploratory Data Analysis](notebook-pages/yutong-eda.qmd), [Individual Modeling](notebook-pages/yutong-modeling.qmd)
 :::
 ::: {.intro-card}
 <a href="https://github.com/kuan51"><img class="av" src="https://github.com/kuan51.png?size=160" alt="Rex Linder's GitHub profile photo"></a>
@@ -138,7 +138,7 @@ The [dashboard](dashboard.html) combines the two into an example call list and a
 **Rex Linder**\
 [GitHub: kuan51](https://github.com/kuan51){.gh}
 
-[From Giving Trends to a Contact List](read/rex-model-final.qmd), [Exploratory Data Analysis](read/rex-eda.qmd)
+[From Giving Trends to a Contact List](notebook-pages/rex-model-final.qmd), [Exploratory Data Analysis](notebook-pages/rex-eda.qmd)
 :::
 :::
 :::

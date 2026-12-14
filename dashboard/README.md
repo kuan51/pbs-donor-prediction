@@ -1,6 +1,6 @@
 # Dashboard
 
-The website: an intro page (`index.qmd`), the dashboard (`dashboard.qmd`), the Team Notebooks page (`notebooks.qmd`), and one page per notebook (`read/`) that shows its owner's render under a bar back to the site.
+The website: an intro page (`index.qmd`), the dashboard (`dashboard.qmd`), the Team Notebooks page (`notebooks.qmd`), and one page per notebook (`notebook-pages/`) that shows its owner's render under a bar back to the site.
 Every number on the site comes from `team/rex/model_final.qmd` on synthetic data, or from `build_data.R` (the set-aside marks and the power simulation). No dashboard figure is typed into its page. The intro page's one outside figure, PBS Utah's FY2025 federal grants, comes from KUED-TV's audited financial statements. The power simulation's two odds ratios, 4.12 and 1.92, are typed in `build_data.R`, which stops if they differ from `model_final`'s.
 
 ## Build, from the project root
