@@ -217,8 +217,13 @@ tagList(
                  lapply(c(1, 5, 10), \(k) tags$tr(tags$td(paste0(k, "%")), tags$td(paste0(s(paste0("ex", k, "_with")), "%")),
                                                   tags$td(tags$b(paste0("+", s(paste0("ex", k, "_adds")), " points")))))),
       p(class = "small", HTML(paste0("Each row applies the same boost, odds &times; ", sprintf("%.1f", val("or")), ".")))),
-  p(class = "small", paste0("Range for the overall gain: ", s("all_low"), " to ", s("all_high"), " points. ",
-                            "The gaps by giving level rest on only ", s("all_aside_up"), " set-aside upgrades."))
+  # Says plainly why the per-level gains are rough (Rex: the old "rest on only 8 set-aside upgrades" was unclear)
+  p(class = "small", paste0("How sure are these numbers? The overall gain is most likely between ", s("all_low"), " and ", s("all_high"),
+                            " points. The gains for each giving level are rougher: only ", s("all_aside_up"), " set-aside donors upgraded (",
+                            s("t600_aside_up"), ", ", s("t250_aside_up"), " and ", s("t1_aside_up"),
+                            " at the three levels), so one or two donors more or fewer would change them a lot. ",
+                            "That is why we recommend running the test for a few years: each year adds more set-aside donors, ",
+                            "so the estimate of what a call adds gets firmer."))
 )
 ```
 :::
