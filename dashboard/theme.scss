@@ -174,3 +174,14 @@ a.intro-card:hover { border-color: var(--main); box-shadow: 0 4px 12px rgba(31, 
   .quarto-dashboard-links .quarto-dashboard-link { padding: 0.8rem 0.75rem; color: var(--muted); }
   .quarto-dashboard #quarto-dashboard-header .navbar .quarto-dashboard-link-text { margin-left: 0; }
 }
+
+/* Previous and Next buttons at the foot of each dashboard page */
+.page-buttons { display: flex; justify-content: space-between; gap: 1rem; padding: 1.5rem 1rem 2rem; border-top: 1px solid var(--line); margin-top: 1rem; }
+.page-btn { padding: 0.6rem 1.1rem; border: 2px solid var(--main); border-radius: 8px; font-weight: bold; text-decoration: none; color: var(--main); white-space: nowrap; }
+.page-btn.next { background: var(--main); color: #FFFFFF; margin-left: auto; }
+.page-btn:hover { background: var(--main-bg); color: var(--main); }
+.page-btn.next:hover { background: #1F3A80; border-color: #1F3A80; color: #FFFFFF; }
+@media (max-width: 600px) {
+  .page-buttons { flex-direction: column-reverse; gap: 0.6rem; }
+  .page-btn, .page-btn.next { text-align: center; margin-left: 0; }
+}

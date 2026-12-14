@@ -4,7 +4,35 @@ document.addEventListener("DOMContentLoaded", () => {
   const data = id => JSON.parse(document.getElementById(id).textContent);
   listTable(data("list-data"));
   cutoffSlider(data("curve-data"));
+  pageButtons();
 });
+
+// Previous and Next buttons at the foot of each page; the first and last pages lead out to Home and Team Notebooks
+function pageButtons() {
+  const pages = [...document.querySelectorAll(".dashboard-page")];
+  const ends = { prev: ["index.html", "Home"], next: ["notebooks.html", "Team Notebooks"] };
+  const button = (dir, page) => {
+    const a = document.createElement("a");
+    a.className = "page-btn " + dir;
+    if (page) {
+      const tab = document.getElementById("tab-" + page.id);
+      a.href = "#" + page.id;
+      a.textContent = tab.textContent.trim();
+      a.addEventListener("click", e => { e.preventDefault(); tab.click(); window.scrollTo(0, 0); });
+    } else {
+      [a.href, a.textContent] = ends[dir];
+    }
+    a.textContent = dir === "prev" ? "← " + a.textContent : a.textContent + " →";
+    return a;
+  };
+  pages.forEach((page, i) => {
+    const nav = document.createElement("nav");
+    nav.className = "page-buttons";
+    nav.setAttribute("aria-label", "Previous and next page");
+    nav.append(button("prev", pages[i - 1]), button("next", pages[i + 1]));
+    page.append(nav);
+  });
+}
 
 const fmt = n => Number(n).toLocaleString("en-US");
 
