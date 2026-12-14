@@ -181,7 +181,9 @@ a.intro-card:hover { border-color: var(--main); box-shadow: 0 4px 12px rgba(31, 
 .page-btn.next { background: var(--main); color: #FFFFFF; margin-left: auto; }
 .page-btn:hover { background: var(--main-bg); color: var(--main); }
 .page-btn.next:hover { background: #1F3A80; border-color: #1F3A80; color: #FFFFFF; }
+/* On phones the two buttons share the row equally; a long page name wraps inside its button */
 @media (max-width: 600px) {
-  .page-buttons { flex-direction: column-reverse; gap: 0.6rem; }
-  .page-btn, .page-btn.next { text-align: center; margin-left: 0; }
+  .page-buttons { gap: 0.5rem; padding: 1.25rem 0 1.5rem; }
+  .page-btn, .page-btn.next { flex: 1 1 0; display: flex; align-items: center; justify-content: center; text-align: center;
+    white-space: normal; margin-left: 0; padding: 0.55rem 0.5rem; font-size: 0.95rem; line-height: 1.25; }
 }

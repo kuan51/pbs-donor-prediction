@@ -22,7 +22,8 @@ function pageButtons() {
     } else {
       [a.href, a.textContent] = ends[dir];
     }
-    a.textContent = dir === "prev" ? "← " + a.textContent : a.textContent + " →";
+    // A no-break space keeps the arrow with its page name when the label wraps
+    a.textContent = dir === "prev" ? "←\u00a0" + a.textContent : a.textContent + "\u00a0→";
     return a;
   };
   pages.forEach((page, i) => {
