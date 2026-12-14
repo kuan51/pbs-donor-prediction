@@ -228,14 +228,16 @@ head_card("Record every call, set aside a quarter, and compare each year",
 
 ::: {.card}
 ```{r}
-stage <- function(w, h, t, later = FALSE) div(class = if (later) "step later" else "step", div(class = "n", w), div(class = "h", h), div(t))
+# A numbered dot on a line joins the stages; each stage name sits in a pill so the four read apart at a glance
+stage <- function(i, w, h, t, later = FALSE)
+  div(class = if (later) "stage later" else "stage", span(class = "stage-dot", i), span(class = "stage-when", w), div(class = "h", h), div(t))
 under_250 <- if (val("top_under_250") == 0) "none" else s("top_under_250")
-div(class = "steps",
-    stage("NOW", "Record every call", "Who an officer called, and when."),
-    stage("EACH YEAR", "Shortlist, then set aside",
+div(class = "timeline",
+    stage(1, "NOW", "Record every call", "Who an officer called, and when."),
+    stage(2, "EACH YEAR", "Shortlist, then set aside",
           paste0("Shortlist the top ", s("cutoff"), ". Set aside a random ", s("set_aside"), ". Call the other ", s("called"), ".")),
-    stage("A YEAR LATER", "Compare and rank", "Count who moved into the $1,200 to $25,000 range in each group. Update what a call adds."),
-    stage("AFTER A FEW YEARS", "Test by giving level",
+    stage(3, "A YEAR LATER", "Compare and rank", "Count who moved into the $1,200 to $25,000 range in each group. Update what a call adds."),
+    stage(4, "AFTER A FEW YEARS", "Test by giving level",
           paste0("See whether a call works differently at each giving level. This needs some lower-level donors on the shortlist (the top ",
                  s("cutoff"), " has ", under_250, " under $250), and it is another reason to keep the experiment going."), later = TRUE))
 ```
