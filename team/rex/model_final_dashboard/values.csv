@@ -11,3 +11,13 @@ turning_point,0.33017140466717404
 above_turning_point,12
 trial_nominations,1500
 trial_shortlists,12
+rule_roc_auc,0.9184371946289779
+model_roc_auc,0.928256632411824
+rule_pr_auc,0.14998038015279613
+model_pr_auc,0.19768604412196233
+no_skill_pr_auc,0.0012215906869835114
+hits_test_years,15
+hits_crossers,438
+model_hits_149,271.9
+rule_hits_149,259.99862321171156
+chance_hits_149,3.094305451341985

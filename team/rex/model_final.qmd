@@ -3974,10 +3974,16 @@ tier_table |>
 odds_ratio_row <- ratio_row(or_fit, "x")
 tibble(name = c("cutoff", "list_people", "all_names_added", "dollars_per_added", "own_dollars_per_added",
                 "odds_ratio", "odds_ratio_low", "odds_ratio_high", "turning_point", "above_turning_point",
-                "trial_nominations", "trial_shortlists"),
+                "trial_nominations", "trial_shortlists",
+                "rule_roc_auc", "model_roc_auc", "rule_pr_auc", "model_pr_auc", "no_skill_pr_auc",
+                "hits_test_years", "hits_crossers", "model_hits_149", "rule_hits_149", "chance_hits_149"),
        value = c(dash_cutoff, nrow(fy2027), last(added_curve$added), dollars_per_added, own_dollars_per_added,
                  odds_ratio_row$estimate, odds_ratio_row$low, odds_ratio_row$high, turning_point, sum(fy2027$p0 > turning_point),
-                 nrow(adopted), n_distinct(adopted$portfolio_year))) |>
+                 nrow(adopted), n_distinct(adopted$portfolio_year),
+                 # Cross-validated scores (mean of the 50 folds) and the top 149 names over the test years, for the How It Works page
+                 mean(fold_scores$rule_roc_auc), mean(fold_scores$model_roc_auc), mean(fold_scores$rule_pr_auc), mean(fold_scores$model_pr_auc),
+                 mean(cv_test$y), chance_totals$test_years[1], chance_totals$crossers[1],
+                 chance_totals$model_hits[1], chance_totals$rule_hits[1], chance_totals$chance_hits[1])) |>
   write_csv(file.path(dash_dir, "values.csv"))
 ```
 :::
