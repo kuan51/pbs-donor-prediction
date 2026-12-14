@@ -135,6 +135,8 @@ for (k in c("hits_test_years", "hits_crossers", "model_hits_149", "rule_hits_149
 # Page 4 (the slider starts at the cut-off; the other read-offs appear when it moves)
 add("list_people", "4", "Names on the whole list", v[["list_people"]], comma(v[["list_people"]]), mf("values.csv list_people"))
 add("list_added", "4", "Upgrades added if every name is called", v[["all_names_added"]], comma(v[["all_names_added"]]), mf("values.csv all_names_added"))
+add("share_all", "4", "Share of the all-names gain the cut-off brings (%)", 100 * cut_row$added / v[["all_names_added"]],
+    pct(cut_row$added / v[["all_names_added"]]), "build_data.R: added at the cut-off / list_added")
 for (k in c(150, 500, 1000)) {
   add(paste0("added_", k), "4 (slider)", paste("Upgrades added at", k, "calls"), at(k)$added, comma(at(k)$added), mf("curve.csv added"))
   add(paste0("adds_", k), "4 (slider)", paste("What call", k, "adds (points)"), 100 * top$gain[k], one(100 * top$gain[k]), mf("list.csv gain"))

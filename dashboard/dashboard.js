@@ -106,6 +106,7 @@ function cutoffSlider(curve) {
     '<circle id="stop-dot" r="5" fill="#2E4FA0" stroke="#fff" stroke-width="2"/>';
   const area = svg.querySelector("#stop-area"), line = svg.querySelector("#stop-line"), dot = svg.querySelector("#stop-dot");
   const tile = id => document.getElementById(id);
+  const all = document.querySelector(".tile-grid").dataset;
 
   function set(k) {
     k = Math.max(1, Math.min(n, Math.round(k)));
@@ -115,7 +116,11 @@ function cutoffSlider(curve) {
     dot.setAttribute("cx", x(k)); dot.setAttribute("cy", y(c.added));
     tile("tile-calls").textContent = fmt(k);
     tile("tile-added").textContent = c.added < 10 ? c.added.toFixed(1) : fmt(Math.round(c.added));
-    tile("tile-adds").textContent = `The last call adds ${c.adds.toFixed(1)} points`;
+    const share = Math.round(100 * c.added / all.all);
+    tile("tile-added-bar").style.width = share + "%";
+    tile("tile-share").textContent = `${share}% of the ${all.allShown} from calling all ${all.people}`;
+    tile("tile-adds").innerHTML = `${c.adds.toFixed(1)} <span class="unit">points</span>`;
+    tile("tile-adds-bar").style.width = Math.round(100 * c.adds / curve[0].adds) + "%";
     tile("tile-credit").textContent = "$" + fmt(c.credit);
     tile("tile-own").textContent = "$" + fmt(c.own) + " of it own money";
     slider.value = k;

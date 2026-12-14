@@ -256,13 +256,19 @@ tagList(
 
 ::: {.card}
 ```{r}
-tile <- function(k, id, v, sub_id = NULL, sub = NULL, main = FALSE)
+tile <- function(k, id, v, sub_id = NULL, sub = NULL, main = FALSE, bar = NULL)
   div(class = "tile", div(class = "k", k), div(id = id, class = if (main) "v main" else "v", v),
+      if (!is.null(bar)) div(class = "tile-bar", tags$i(id = paste0(id, "-bar"), style = paste0("width:", bar, "%"))),
       if (!is.null(sub)) div(id = sub_id, class = "s", sub))
-tagList(
+# The share bar and the last-call bar move with the slider; dashboard.js reads the totals from data-*
+div(class = "tile-grid", `data-all` = val("list_added"), `data-all-shown` = s("list_added"), `data-people` = s("list_people"),
   tile("CALLS", "tile-calls", s("cutoff")),
-  tile("UPGRADES ADDED", "tile-added", s("added"), "tile-adds", paste("The last call adds", s("cut_adds"), "points"), main = TRUE),
+  tile("UPGRADES ADDED", "tile-added", s("added"), "tile-share",
+       paste0(s("share_all"), " of the ", s("list_added"), " from calling all ", s("list_people")),
+       main = TRUE, bar = round(100 * val("added") / val("list_added"))),
   tile("CREDITED GIVING ADDED", "tile-credit", s("credit"), "tile-own", paste(s("own"), "of it own money")),
+  tile("THE LAST CALL ADDS", "tile-adds", HTML(paste(s("cut_adds"), '<span class="unit">points</span>')), "tile-first",
+       paste("The first call adds", s("rank1_adds")), bar = round(100 * val("cut_adds") / val("rank1_adds"))),
   includeScript("dashboard/dashboard.js")
 )
 ```
