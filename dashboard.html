@@ -46,9 +46,9 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-17888a1159294d3eb470f19f6f52f5a5.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-51414d4a229728aabe00a62aa7785439.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-51414d4a229728aabe00a62aa7785439.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-51414d4a229728aabe00a62aa7785439.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-672c2fa8176803569e7ad6af43f53ef7.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-672c2fa8176803569e7ad6af43f53ef7.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-672c2fa8176803569e7ad6af43f53ef7.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script src="site_libs/quarto-dashboard/quarto-dashboard.js"></script>
 <script src="site_libs/quarto-dashboard/stickythead.js"></script>
 
@@ -141,17 +141,12 @@ grid-auto-rows: minmax(0, 1fr);">
 <div class="card html-fill-item html-fill-container bslib-card" data-bslib-card-init="" data-require-bs-caller="card()" data-full-screen="false">
 <div class="cell card-body html-fill-item html-fill-container">
 <div class="cell-output-display html-fill-item html-fill-container">
+<div class="gain-top html-fill-item html-fill-container">
 <div class="big html-fill-item html-fill-container">67</div>
-<div class="big-unit html-fill-item html-fill-container">more upgrades</div>
-<p class="money">
-<b>About $96,400</b>
-in credited giving next year,
-<br>
-$28,500
-of it the donors' own money
-</p>
-<p class="small">While the test runs, a quarter of the list is set aside, so the calls add about 50.</p>
-<p class="small">Both figures assume the calls add upgrades rather than move them from other donors. Credited giving is not all new money.</p>
+<p class="big-unit">more upgrades</p>
+<p class="money">They bring about $96,400 in credited giving next year, $28,500 of it from the donors' own money.</p>
+</div>
+<p class="gain-note">During the test a quarter of the list is set aside, so the calls add about 50. These figures assume the calls create upgrades rather than move them from other donors, and credited giving is not all new money.</p>
 </div>
 </div>
 <bslib-tooltip placement="auto" bsoptions="[]" data-require-bs-version="5" data-require-bs-caller="tooltip()">
@@ -289,18 +284,111 @@ grid-auto-rows: minmax(0, 1fr);">
 <div class="h html-fill-item html-fill-container">Shortlist</div>
 <div class="html-fill-item html-fill-container">Officers shortlist 125 donors at a time.</div>
 <div class="v html-fill-item html-fill-container">1,500 names on 12 shortlists</div>
+<details class="more">
+<summary>How to build the shortlist</summary>
+<p>
+<b>A simple sort rule.</b>
+No model needed. Sort every donor who gave under $1,200 this year by:
+</p>
+<ol>
+<li>Giving level: $600 to $1,199 first, then $250 to $599, then $1 to $249.</li>
+<li>Within a level, donors who were ever in the $1,200 to $25,000 range first.</li>
+<li>Then this year's total, largest first.</li>
+</ol>
+<p>The top names are the shortlist.</p>
+<p>
+<b>A regression model is only slightly better.</b>
+It ranks donors almost the same way. Over 15 test years its top 149 names a year found 272 of 438 upgrades. The rule found 260, and a random list about 3.
+</p>
+
+<table class="caption-top table table-sm table-striped small">
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Score</th>
+<th data-quarto-table-cell-role="th">Rule</th>
+<th data-quarto-table-cell-role="th">Model</th>
+</tr>
+<tr class="even">
+<td>ROC-AUC</td>
+<td>0.918</td>
+<td>0.928</td>
+</tr>
+<tr class="odd">
+<td>PR-AUC</td>
+<td>0.150</td>
+<td>0.198</td>
+</tr>
+</tbody>
+</table>
+
+<p class="cap">Cross-validated, mean of 50 folds. A list with no skill scores 0.5 on ROC-AUC and 0.001 on PR-AUC.</p>
+<p>
+<b>Why PR-AUC is the better test.</b>
+Upgrades are rare, about 1 in 819 donors a year. ROC-AUC asks if a random upgrader ranks above a random donor who did not upgrade, and both lists almost always get that right, so the scores look alike. PR-AUC asks how many names at the top of the list upgrade, which is the part officers call. There the model's top is about a third purer.
+</p>
+<p>The model's real job is step 3: it gives each donor a chance of upgrading without a call.</p>
+</details>
 </div>
 <div class="step html-fill-item html-fill-container">
 <div class="n html-fill-item html-fill-container">STEP 2</div>
 <div class="h html-fill-item html-fill-container">Set aside</div>
 <div class="html-fill-item html-fill-container">A random quarter of each shortlist gets no call.</div>
 <div class="v html-fill-item html-fill-container">1,128 called, 372 set aside</div>
+<details class="more">
+<summary>How to set up the test</summary>
+<ol>
+<li>Each year, build the shortlist and split it by officer.</li>
+<li>Before any calls, a computer sets aside a random quarter of each officer's names. Give each name a random number and set aside the lowest quarter. No one picks.</li>
+<li>Officers call the rest. Set-aside donors get no officer call that year. Mail and email stay the same for everyone.</li>
+<li>Record every name: year, officer, called or set aside, and each call's date and result.</li>
+<li>Keep the draw for the whole year. Don't move names between groups.</li>
+</ol>
+<p>
+<b>Why random.</b>
+Officers would pick the donors most likely to give anyway, so the gap would mix their picking with the call. A random draw makes the two groups alike, so the gap is the call. In the simulated test, each shortlist of 125 had 94 called and 31 set aside.
+</p>
+</details>
 </div>
 <div class="step html-fill-item html-fill-container">
 <div class="n html-fill-item html-fill-container">STEP 3</div>
 <div class="h html-fill-item html-fill-container">Compare</div>
 <div class="html-fill-item html-fill-container">A year later, count who moved into the $1,200 to $25,000 range.</div>
 <div class="v html-fill-item html-fill-container">85 called and 8 set-aside donors did</div>
+<details class="more">
+<summary>What to expect</summary>
+<p>The simulated test, 12 shortlists of 125 names, shows what PBS would see after a year:</p>
+
+<table class="caption-top table table-sm table-striped small">
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Group</th>
+<th data-quarto-table-cell-role="th">Upgraded</th>
+<th data-quarto-table-cell-role="th">Share</th>
+</tr>
+<tr class="even">
+<td>Called</td>
+<td>85 of 1,128</td>
+<td>7.5%</td>
+</tr>
+<tr class="odd">
+<td>Set aside</td>
+<td>8 of 372</td>
+<td>2.2%</td>
+</tr>
+<tr class="even">
+<td>Gap</td>
+<td colspan="2">5.4 points (range 2.9 to 7.4)</td>
+</tr>
+</tbody>
+</table>
+
+<p>A call multiplied a donor's odds of upgrading by about 4.1 (range 1.9 to 8.8). The range is wide because only 8 set-aside donors upgraded.</p>
+<p>
+<b>One year may not be enough.</b>
+With 520 names a year and a quarter set aside, the chance of a clear result is 33% after one year, 63% after two and 83% after three if the boost is at the low end (odds × 1.92). At the measured boost (× 4.12) it is 99% after one year.
+</p>
+<p>Then rank next year's list: each donor's chance without a call, plus the boost, gives what a call adds.</p>
+</details>
 </div>
 </div>
 </div>
@@ -437,6 +525,36 @@ Same boost for everyone.
 <br>
 It adds more where the starting chance is higher.
 </p>
+<div class="boost-ex html-fill-item html-fill-container">
+<h4>Three donors, one boost</h4>
+
+<table class="caption-top table table-sm table-striped small">
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Chance without a call</th>
+<th data-quarto-table-cell-role="th">With a call</th>
+<th data-quarto-table-cell-role="th">A call adds</th>
+</tr>
+<tr class="even">
+<td>1%</td>
+<td>4.0%</td>
+<td><strong>+3.0 points</strong></td>
+</tr>
+<tr class="odd">
+<td>5%</td>
+<td>17.8%</td>
+<td><strong>+12.8 points</strong></td>
+</tr>
+<tr class="even">
+<td>10%</td>
+<td>31.4%</td>
+<td><strong>+21.4 points</strong></td>
+</tr>
+</tbody>
+</table>
+
+<p class="small">Each row applies the same boost, odds × 4.1.</p>
+</div>
 <p class="small">Range for the overall gain: 2.9 to 7.4 points. The gaps by giving level rest on only 8 set-aside upgrades.</p>
 </div>
 </div>
