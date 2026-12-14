@@ -65,7 +65,7 @@ A capstone project prepared for PBS Utah by four students in the University of U
 ::: {.intro-wrap}
 ## The business problem
 
-PBS Utah has a funding gap to close. Federal funding for public broadcasting ended in 2025, and with it went federal grants worth about $2.2 million in fiscal year 2025, according to KUED-TV's audited financial statements. To keep its programming and community services, PBS Utah has to replace that money, and its own donors are the most likely place to find it.
+PBS Utah has a funding gap to close. Federal funding for public broadcasting ended in 2025, and with it went federal grants worth about $2.2 million in fiscal year 2025. To keep its programming and community services, PBS Utah has to replace that money, and its own donors are the most likely place to find it.
 
 Not every donor can close the gap. Small gifts are many, but each adds little, and the University of Utah already looks after donors who give $25,000 or more. The room to grow is in the middle: donors who could give $1,200 to $25,000 a year. Gift officers can only make so many calls, so PBS Utah needs to know which donors a call is most likely to move up.
 :::
