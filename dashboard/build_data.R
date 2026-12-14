@@ -109,6 +109,28 @@ for (t in c("All", "$600-1,199", "$250-599", "$1-249")) {
 }
 add("all_low", "3", "Gain range, low end (Newcombe)", all$low, one(all$low), mf("trial.csv low"))
 add("all_high", "3", "Gain range, high end (Newcombe)", all$high, one(all$high), mf("trial.csv high"))
+# Page 3, step details: per-shortlist split, the rule against the model, and how rare an upgrade is
+for (arm in c("called", "aside")) {
+  n <- if (arm == "called") all$contacted_n else all$held_n
+  add(paste0(arm, "_per_list"), "3", paste("Per shortlist,", arm), n / v[["trial_shortlists"]], comma(n / v[["trial_shortlists"]]),
+      mf("trial.csv / values.csv trial_shortlists"))
+}
+three <- function(x) sprintf("%.3f", x)
+for (k in c("rule_roc_auc", "model_roc_auc", "rule_pr_auc", "model_pr_auc"))
+  add(k, "3", paste("Cross-validated", k, "(mean of 50 folds)"), v[[k]], three(v[[k]]), mf(paste("values.csv", k)))
+add("no_skill_pr", "3", "PR-AUC of a list with no skill (share who upgrade)", v[["no_skill_pr_auc"]], three(v[["no_skill_pr_auc"]]), mf("values.csv no_skill_pr_auc"))
+add("rare_one_in", "3", "One upgrade in this many donors a year", 1 / v[["no_skill_pr_auc"]], comma(1 / v[["no_skill_pr_auc"]]), mf("1 / values.csv no_skill_pr_auc"))
+# The page calls the model's top "about a third purer"; stop if the scores no longer say so
+stopifnot(abs(v[["model_pr_auc"]] / v[["rule_pr_auc"]] - 4 / 3) < 0.1)
+# Three example donors under the one boost: chance with a call from the odds ratio, for starting chances of 1%, 5% and 10%
+with_call <- function(p0) plogis(qlogis(p0) + log(v[["odds_ratio"]]))
+for (start in c(1, 5, 10)) {
+  p1 <- with_call(start / 100)
+  add(paste0("ex", start, "_with"), "3", paste0("Chance with a call, starting at ", start, "%"), 100 * p1, one(100 * p1), mf("values.csv odds_ratio"))
+  add(paste0("ex", start, "_adds"), "3", paste0("Points a call adds, starting at ", start, "%"), 100 * p1 - start, one(100 * p1 - start), mf("values.csv odds_ratio"))
+}
+for (k in c("hits_test_years", "hits_crossers", "model_hits_149", "rule_hits_149", "chance_hits_149"))
+  add(k, "3", paste("Top 149 a year over the test years:", k), v[[k]], comma(v[[k]]), mf(paste("values.csv", k)))
 
 # Page 4 (the slider starts at the cut-off; the other read-offs appear when it moves)
 add("list_people", "4", "Names on the whole list", v[["list_people"]], comma(v[["list_people"]]), mf("values.csv list_people"))
