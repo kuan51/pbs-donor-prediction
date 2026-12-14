@@ -19,13 +19,13 @@ The dashboard shows the result. These are the working notebooks behind it, explo
 ::: {.intro-section}
 ::: {.intro-wrap}
 ::: {.intro-grid3}
-[[From Giving Trends to a Contact List]{.t} [The two models behind the dashboard: who is likely to upgrade, what an officer's call adds, and what that is worth]{.d} [Rex]{.owner}](read/rex-model-final.qmd){.intro-card}
-[[Exploratory Data Analysis]{.t} [A first look at the nine clean tables: what one row is, how tables link, and what goes with giving $1,200 to $25,000]{.d} [Rex]{.owner}](read/rex-eda.qmd){.intro-card}
-[[Exploratory Data Analysis]{.t} [Ian's exploration of the same data]{.d} [Ian]{.owner}](read/ian-eda.qmd){.intro-card}
-[[Individual Modeling]{.t} [Ian's models of who upgrades]{.d} [Ian]{.owner}](read/ian-modeling.qmd){.intro-card}
-[[Exploratory Data Analysis and Modeling]{.t} [Phan's exploration of the same data, then three models compared and one chosen]{.d} [Phan]{.owner}](read/phan-eda-modeling.qmd){.intro-card}
-[[Exploratory Data Analysis]{.t} [Yutong's exploration of the same data]{.d} [Yutong He]{.owner}](read/yutong-eda.qmd){.intro-card}
-[[Individual Modeling]{.t} [Yutong's models of who reaches $1,200 next year]{.d} [Yutong He]{.owner}](read/yutong-modeling.qmd){.intro-card}
+[[From Giving Trends to a Contact List]{.t} [The two models behind the dashboard: who is likely to upgrade, what an officer's call adds, and what that is worth]{.d} [Rex]{.owner}](notebook-pages/rex-model-final.qmd){.intro-card}
+[[Exploratory Data Analysis]{.t} [A first look at the nine clean tables: what one row is, how tables link, and what goes with giving $1,200 to $25,000]{.d} [Rex]{.owner}](notebook-pages/rex-eda.qmd){.intro-card}
+[[Exploratory Data Analysis]{.t} [Ian's exploration of the same data]{.d} [Ian]{.owner}](notebook-pages/ian-eda.qmd){.intro-card}
+[[Individual Modeling]{.t} [Ian's models of who upgrades]{.d} [Ian]{.owner}](notebook-pages/ian-modeling.qmd){.intro-card}
+[[Exploratory Data Analysis and Modeling]{.t} [Phan's exploration of the same data, then three models compared and one chosen]{.d} [Phan]{.owner}](notebook-pages/phan-eda-modeling.qmd){.intro-card}
+[[Exploratory Data Analysis]{.t} [Yutong's exploration of the same data]{.d} [Yutong He]{.owner}](notebook-pages/yutong-eda.qmd){.intro-card}
+[[Individual Modeling]{.t} [Yutong's models of who reaches $1,200 next year]{.d} [Yutong He]{.owner}](notebook-pages/yutong-modeling.qmd){.intro-card}
 :::
 
 [Working notebooks on simulated data. Some numbers differ from the dashboard, because each notebook made its own choices. The dashboard's numbers all come from *From Giving Trends to a Contact List*.]{.intro-note}

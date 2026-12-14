@@ -7,7 +7,7 @@ project:
     - index.qmd
     - dashboard.qmd
     - notebooks.qmd
-    - read/*.qmd
+    - notebook-pages/*.qmd
   # The notebook renders the Team Notebooks page links to, copied into the site as they are
   resources:
     - team/rex/model_final.html
