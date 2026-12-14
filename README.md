@@ -1,14 +1,26 @@
-# MSBA Capstone - PBS Utah donor prediction (Group 4)
+<div align="center">
 
-**[View the project site: dashboard and team notebooks](https://kuan51.github.io/pbs-donor-prediction/)**
+# 📺 PBS Utah Donor Prediction
 
-Team workspace for the IS 6813 capstone. The data is synthetic; see the data repo's README.
+**Which donors should a gift officer call next?**<br>IS 6813 MSBA Capstone · Group 4 · University of Utah · Fall 2026
 
-## Project Overview
+![Quarto](https://img.shields.io/badge/Quarto-website-2E4FA0) ![R](https://img.shields.io/badge/R-4.6-276DC3) ![Python](https://img.shields.io/badge/Python-pandas-3776AB) ![data](https://img.shields.io/badge/data-synthetic-F2A900) ![license](https://img.shields.io/badge/license-MIT-6C757D)
+
+### [🌐 Project site](https://kuan51.github.io/pbs-donor-prediction/) · [📊 Dashboard](https://kuan51.github.io/pbs-donor-prediction/dashboard.html) · [📓 Team notebooks](https://kuan51.github.io/pbs-donor-prediction/notebooks.html)
+
+</div>
+
+<a href="https://kuan51.github.io/pbs-donor-prediction/dashboard.html"><img src="docs/readme/dashboard.png" alt="The dashboard's Gain page: the first 520 calls add about 67 upgrades"></a>
+
+## 📖 Project overview
+
 Following the loss of approximately $2.2 million in annual federal funding, our group explored how PBS Utah could increase donor contributions and better allocate its fundraising resources. Our project focused on band crossers, defined as donors who contributed less than $1,200 one year and between $1,200 and $25,000 the following year. Using simulated data provided by the University of Utah's MSBA program, we found that simple sorting performed nearly as well as logistic regression. We then explored uplift modeling to identify donors most likely to cross into the band because of outreach. Donors contributing between $600 and $1,199 annually showed the strongest estimated response. We recommend that PBS Utah use its own donor data to rank potential band crossers, randomly assign treatment and control groups, and evaluate giving outcomes the following year. Repeating this process annually could help PBS Utah refine its uplift model, determine an appropriate outreach threshold, increase donor contributions, and make better use of gift officer time.
 
+## 🤝 Team
 
-## Layout
+<table><tr><td align="center"><a href="https://github.com/ian7764"><img src="https://github.com/ian7764.png?size=120" width="72" alt="Ian Christiansen"><br><b>Ian Christiansen</b></a></td><td align="center"><a href="https://github.com/PhanChung09"><img src="https://github.com/PhanChung09.png?size=120" width="72" alt="Phan Chung"><br><b>Phan Chung</b></a></td><td align="center"><a href="https://github.com/helen0725"><img src="https://github.com/helen0725.png?size=120" width="72" alt="Yutong He"><br><b>Yutong He</b></a></td><td align="center"><a href="https://github.com/kuan51"><img src="https://github.com/kuan51.png?size=120" width="72" alt="Rex Linder"><br><b>Rex Linder</b></a></td></tr></table>
+
+## 🗂️ Repository layout
 
 | Folder | What goes here |
 |---|---|
@@ -19,7 +31,10 @@ Following the loss of approximately $2.2 million in annual federal funding, our 
 | `data/py/` | The same clean tables as `.parquet` for Python. Generated, never hand-edited. |
 | `reference/` | Data dictionaries, the entity relationship diagram, Q&A notes. |
 
-## Setup
+## ⚙️ Setup
+
+<details>
+<summary><b>Clone the data, build the clean tables, load them</b></summary>
 
 1. Clone the data repo **next to** this folder, so the two are siblings:
 
@@ -57,4 +72,9 @@ Following the loss of approximately $2.2 million in annual federal funding, our 
    unite_payments = pd.read_parquet("data/py/unite_payments.parquet")
    ```
 
-Rules for working here are in [CONVENTIONS.md](CONVENTIONS.md).
+</details>
+
+📏 Rules for working here are in [CONVENTIONS.md](CONVENTIONS.md).
+
+> [!NOTE]
+> Every donor in this project is simulated; see the data repo's README. Not made or endorsed by PBS or PBS Utah.
