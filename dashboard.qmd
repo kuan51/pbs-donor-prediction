@@ -48,12 +48,13 @@ head_card(paste0("The first ", s("cutoff"), " calls add about ", s("added"), " u
 ::: {.card}
 ```{r}
 tagList(
-  div(class = "big", s("added")),
-  div(class = "big-unit", "more upgrades"),
-  p(class = "money", tags$b(paste("About", s("credit"))), "in credited giving next year,", tags$br(), s("own"), "of it the donors' own money"),
-  p(class = "small", paste0("While the test runs, a quarter of the list is set aside, so the calls add about ", s("added_test_year"), ".")),
-  # model_final's two cautions on these figures (Rex chose this line, 2026-12-13)
-  p(class = "small", "Both figures assume the calls add upgrades rather than move them from other donors. Credited giving is not all new money.")
+  div(class = "gain-top",
+      div(class = "big", s("added")),
+      p(class = "big-unit", "more upgrades"),
+      p(class = "money", paste0("They bring about ", s("credit"), " in credited giving next year, ", s("own"), " of it from the donors' own money."))),
+  # The test-year figure plus model_final's two cautions (Rex chose to show them, 2026-12-13)
+  p(class = "gain-note", paste0("During the test a quarter of the list is set aside, so the calls add about ", s("added_test_year"),
+                                ". These figures assume the calls create upgrades rather than move them from other donors, and credited giving is not all new money."))
 )
 ```
 :::
