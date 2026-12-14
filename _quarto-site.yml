@@ -11,6 +11,7 @@ project:
   # The notebook renders the Team Notebooks page links to, copied into the site as they are
   resources:
     - team/rex/model_final.html
+    - team/rex/model_final.md
     - team/rex/eda.html
     - team/IanChristiansen/pbs_utah_eda.html
     - team/IanChristiansen/Individual_Modeling_IC.html
