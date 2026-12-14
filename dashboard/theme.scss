@@ -1,0 +1,107 @@
+/*-- scss:defaults --*/
+// Not PBS Blue (#2638C4) and no PBS Sans: the site must not look like an official PBS product
+$primary: #2E4FA0;
+$body-color: #1F2933;
+$link-color: #2E4FA0;
+$font-family-sans-serif: Arial, "Liberation Sans", Helvetica, sans-serif;
+$navbar-bg: #FFFFFF;
+$navbar-fg: #5B6573;
+$navbar-hl: #1F2933;
+
+/*-- scss:rules --*/
+:root {
+  --main: #2E4FA0; --gray: #8E95A3; --ink: #1F2933; --muted: #5B6573; --line: #E3E6EB;
+  --amber-bg: #FDF1D8; --amber: #8A5300; --main-bg: #E8ECF6;
+}
+.navbar { border-bottom: 1px solid var(--line); box-shadow: none; }
+.navbar .navbar-title { color: var(--ink); font-weight: bold; }
+.navbar .nav-link.active { color: var(--ink); font-weight: bold; background: transparent !important; box-shadow: inset 0 -3px 0 var(--main); }
+.nav-footer { font-size: 0.8rem; color: var(--muted); }
+
+// Quarto makes every div in a dashboard card a fill container: a flex column that stretches its children.
+// The pieces on these pages lay themselves out, so they opt out, and the few rows that need flex say so below
+.card .cell-output-display, .cell-output-display .html-fill-container { display: block; padding: 0; gap: 0; }
+.cell-output-display .html-fill-item { width: auto; }
+.cell-output-display .head-inner, .cell-output-display .bar-row,
+.cell-output-display .list-tools, .cell-output-display .pager { display: flex; flex-direction: row; gap: 0.6rem; }
+.cell-output-display .steps { display: grid; gap: 1rem; }
+// Rows take the height of what they hold, so a short row is not stretched to match a tall one
+.dashboard-page > .bslib-grid { grid-template-rows: none !important; grid-auto-rows: auto !important; }
+
+// Page heads: the claim, one line under it, and the page's tag
+.card.head { border: 0; box-shadow: none; background: transparent; }
+.head-inner { justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.claim { font-size: 1.7rem; font-weight: bold; margin: 0; line-height: 1.2; }
+.sub { color: var(--muted); font-size: 1rem; margin: 0.35rem 0 0; }
+.chip { flex: none; font-size: 0.75rem; font-weight: bold; letter-spacing: 0.04em; padding: 0.3rem 0.75rem;
+        border-radius: 1rem; background: var(--amber-bg); color: var(--amber); white-space: nowrap; }
+.chip.pbs { background: var(--main-bg); color: var(--main); }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; color: var(--muted); }
+
+// Page 1
+.big { font-size: 7rem; font-weight: bold; color: var(--main); line-height: 1; }
+.big-unit { font-size: 1.6rem; font-weight: bold; }
+.money { font-size: 1.15rem; color: var(--muted); margin-top: 0.75rem; }
+.money b { color: var(--ink); }
+
+// Horizontal bars, labelled at their ends; data ends rounded, baseline square
+.bars { font-size: 1rem; }
+.bar-label { margin: 0.9rem 0 0.3rem; }
+.bar-row { display: flex; align-items: center; gap: 0.6rem; }
+.bar { height: 2.2rem; border-radius: 0 4px 4px 0; flex: none !important; }
+.bar.thin { height: 1.1rem; }
+.bar-row b, .bar-row span { white-space: nowrap; }
+.bar.gray { background: var(--gray); }
+.bar.main { background: var(--main); }
+.bracket { border-top: 2px solid var(--ink); text-align: center; font-weight: bold; padding-top: 0.3rem; margin-top: 0.6rem; }
+.key { display: inline-block; width: 0.85rem; height: 0.85rem; vertical-align: -1px; margin-right: 0.25rem; }
+
+// Page 2 table
+.list-tools { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
+.list-tools input { border: 1px solid var(--line); border-radius: 4px; padding: 0.3rem 0.6rem; width: 14rem; }
+.table-wrap { overflow-x: auto; }
+table.list { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+table.list th { text-align: right; font-weight: bold; color: var(--muted); border-bottom: 1px solid var(--line); padding: 0.35rem 0.5rem; vertical-align: bottom; }
+table.list td { text-align: right; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.list .l { text-align: left; }
+table.list tr.below td { color: var(--gray); }
+table.list tr.line td { border-bottom: 2px dashed var(--muted); color: var(--ink); font-weight: bold; text-align: left; white-space: normal; }
+.adds { display: flex; align-items: center; gap: 0.4rem; justify-content: flex-start; }
+.adds .bar { height: 0.7rem; background: var(--main); }
+tr.below .adds .bar { background: var(--gray); }
+.mark-call { color: var(--main); font-weight: bold; }
+.pager { display: flex; gap: 0.5rem; align-items: center; justify-content: flex-end; margin-top: 0.5rem; }
+.pager button { border: 1px solid var(--line); background: #fff; border-radius: 4px; padding: 0.2rem 0.7rem; }
+
+// Page 3 steps and page 5 timeline
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; }
+.step { border-top: 3px solid var(--main); padding-top: 0.5rem; }
+.step .n { font-size: 0.75rem; font-weight: bold; letter-spacing: 0.06em; color: var(--muted); }
+.step .h { font-size: 1.15rem; font-weight: bold; margin: 0.15rem 0; }
+.step .v { font-weight: bold; color: var(--main); margin-top: 0.3rem; }
+.step.later { border-top-style: dashed; }
+.group { margin-bottom: 1rem; }
+.group .g { font-weight: bold; }
+.group .g span { font-weight: normal; color: var(--muted); }
+.boost { font-size: 1.15rem; font-weight: bold; line-height: 1.35; margin-top: 1rem; }
+.limits { padding-left: 1.1rem; }
+.limits li { margin-bottom: 0.5rem; }
+.hd { font-size: 0.75rem; font-weight: bold; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 0.5rem; }
+
+// Page 4
+.stop-chart svg { width: 100%; height: auto; touch-action: none; cursor: ew-resize; }
+// The slider spans the chart's plot area: 50 and 16 of the chart's 820 units are its left and right margins
+.stop-slider { width: 92%; margin-left: 6.1%; accent-color: var(--main); }
+.tile { border-top: 1px solid var(--line); padding: 0.6rem 0 0.9rem; }
+.tile .k { font-size: 0.75rem; font-weight: bold; letter-spacing: 0.06em; color: var(--muted); }
+.tile .v { font-size: 2.4rem; font-weight: bold; line-height: 1.1; }
+.tile .v.main { color: var(--main); }
+.tile .s { color: var(--muted); }
+
+// Phones: the tag goes above the claim, and the claim gets smaller
+@media (max-width: 576px) {
+  .cell-output-display .head-inner { flex-direction: column-reverse; align-items: flex-start; }
+  .claim { font-size: 1.35rem; }
+  .big { font-size: 5rem; }
+}
