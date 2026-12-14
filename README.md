@@ -1,5 +1,7 @@
 # MSBA Capstone - PBS Utah donor prediction (Group 4)
 
+**[View the project site: dashboard and team notebooks](https://kuan51.github.io/pbs-donor-prediction/)**
+
 Team workspace for the IS 6813 capstone. The data is synthetic; see the data repo's README.
 
 ## Project Overview
