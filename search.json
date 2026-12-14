@@ -1,0 +1,9 @@
+[
+  {
+    "objectID": "notebooks.html",
+    "href": "notebooks.html",
+    "title": "Team Notebooks",
+    "section": "",
+    "text": "← Back to the dashboard\nThe dashboard shows the result. These are the working notebooks behind it, exploration (EDA) included, for readers who want the detail. Each opens as one page.\n\n\n\nNotebook\nOwner\nWhat it covers\n\n\n\n\nFrom Giving Trends to a Contact List\nRex\nThe two models behind the dashboard: who is likely to upgrade, what an officer’s call adds, and what that is worth\n\n\nExploratory Data Analysis\nRex\nA first look at the nine clean tables: what one row is, how tables link, and what goes with giving $1,200 to $25,000\n\n\nExploratory Data Analysis\nIan\nIan’s exploration of the same data\n\n\nIndividual Modeling\nIan\nIan’s models of who upgrades\n\n\nExploratory Data Analysis and Modeling\nPhan\nPhan’s exploration of the same data, then three models compared and one chosen\n\n\nExploratory Data Analysis\nYutong He\nYutong’s exploration of the same data\n\n\nIndividual Modeling\nYutong He\nYutong’s models of who reaches $1,200 next year\n\n\n\nWorking notebooks on simulated data. Some numbers differ from the dashboard, because each notebook made its own choices. The dashboard’s numbers all come from From Giving Trends to a Contact List."
+  }
+]
