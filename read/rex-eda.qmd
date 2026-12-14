@@ -1,0 +1,8 @@
+---
+pagetitle: "Exploratory Data Analysis (Rex)"
+page-layout: custom
+---
+
+<!-- The notebook is shown as rendered by its owner, under a bar back to the site; nothing re-runs -->
+<nav class="notebook-bar"><a href="../index.html">Home</a><a href="../dashboard.html">Dashboard</a><a href="../notebooks.html">Team Notebooks</a><span>Exploratory Data Analysis (Rex)</span></nav>
+<iframe class="notebook-frame" src="../team/rex/eda.html" title="Exploratory Data Analysis (Rex)"></iframe>

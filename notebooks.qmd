@@ -1,23 +1,33 @@
 ---
-title: "Team Notebooks"
+pagetitle: "Team Notebooks"
 format:
   html:
     theme: dashboard/theme.scss
-    page-layout: article
+    page-layout: custom
 ---
 
-[← Back to the dashboard](index.html)
+::: {.intro-hero .slim}
+::: {.intro-wrap}
+[← Home](index.html) · [Dashboard](dashboard.html)
+
+# Team Notebooks {.unnumbered .unlisted}
 
 The dashboard shows the result. These are the working notebooks behind it, exploration (EDA) included, for readers who want the detail. Each opens as one page.
+:::
+:::
 
-| Notebook | Owner | What it covers |
-|---|---|---|
-| [From Giving Trends to a Contact List](team/rex/model_final.html) | Rex | The two models behind the dashboard: who is likely to upgrade, what an officer's call adds, and what that is worth |
-| [Exploratory Data Analysis](team/rex/eda.html) | Rex | A first look at the nine clean tables: what one row is, how tables link, and what goes with giving $1,200 to $25,000 |
-| [Exploratory Data Analysis](team/IanChristiansen/pbs_utah_eda.html) | Ian | Ian's exploration of the same data |
-| [Individual Modeling](team/IanChristiansen/Individual_Modeling_IC.html) | Ian | Ian's models of who upgrades |
-| [Exploratory Data Analysis and Modeling](team/PhanChung/EDA_PhanC.html) | Phan | Phan's exploration of the same data, then three models compared and one chosen |
-| [Exploratory Data Analysis](team/yutong_he/Yutong_He_Individual_EDA.html) | Yutong He | Yutong's exploration of the same data |
-| [Individual Modeling](team/yutong_he/yutong_model.html) | Yutong He | Yutong's models of who reaches $1,200 next year |
+::: {.intro-section}
+::: {.intro-wrap}
+::: {.intro-grid3}
+[[From Giving Trends to a Contact List]{.t} [The two models behind the dashboard: who is likely to upgrade, what an officer's call adds, and what that is worth]{.d} [Rex]{.owner}](read/rex-model-final.qmd){.intro-card}
+[[Exploratory Data Analysis]{.t} [A first look at the nine clean tables: what one row is, how tables link, and what goes with giving $1,200 to $25,000]{.d} [Rex]{.owner}](read/rex-eda.qmd){.intro-card}
+[[Exploratory Data Analysis]{.t} [Ian's exploration of the same data]{.d} [Ian]{.owner}](read/ian-eda.qmd){.intro-card}
+[[Individual Modeling]{.t} [Ian's models of who upgrades]{.d} [Ian]{.owner}](read/ian-modeling.qmd){.intro-card}
+[[Exploratory Data Analysis and Modeling]{.t} [Phan's exploration of the same data, then three models compared and one chosen]{.d} [Phan]{.owner}](read/phan-eda-modeling.qmd){.intro-card}
+[[Exploratory Data Analysis]{.t} [Yutong's exploration of the same data]{.d} [Yutong He]{.owner}](read/yutong-eda.qmd){.intro-card}
+[[Individual Modeling]{.t} [Yutong's models of who reaches $1,200 next year]{.d} [Yutong He]{.owner}](read/yutong-modeling.qmd){.intro-card}
+:::
 
-Working notebooks on simulated data. Some numbers differ from the dashboard, because each notebook made its own choices. The dashboard's numbers all come from *From Giving Trends to a Contact List*.
+[Working notebooks on simulated data. Some numbers differ from the dashboard, because each notebook made its own choices. The dashboard's numbers all come from *From Giving Trends to a Contact List*.]{.intro-note}
+:::
+:::

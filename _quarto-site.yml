@@ -1,10 +1,13 @@
-# The website profile: the dashboard and the Team Notebooks page. Build it with `quarto render --profile site`.
+# The website profile: the intro page, the dashboard and the Team Notebooks page. Build it with `quarto render --profile site`.
 # It lives in a profile so that rendering one notebook on its own still works as before (from the project root).
 project:
-  # Only these two pages build with the site; no notebook re-runs
+  # The intro page, the dashboard, the Team Notebooks page, and one small page per notebook that shows it
+  # under a bar back to the site; no notebook re-runs
   render:
     - index.qmd
+    - dashboard.qmd
     - notebooks.qmd
+    - read/*.qmd
   # The notebook renders the Team Notebooks page links to, copied into the site as they are
   resources:
     - team/rex/model_final.html
@@ -19,3 +22,7 @@ website:
   title: "Who to Call: A Worked Example"
   page-footer:
     center: "Capstone project prepared for PBS Utah. Not made or endorsed by PBS or PBS Utah. Every donor shown is simulated."
+
+format:
+  html:
+    theme: dashboard/theme.scss

@@ -105,3 +105,65 @@ tr.below .adds .bar { background: var(--gray); }
   .claim { font-size: 1.35rem; }
   .big { font-size: 5rem; }
 }
+
+// A notebook page: a slim top bar back to the site, and the owner's render filling the rest of the window
+.notebook-bar { display: flex; gap: 1.5rem; align-items: center; height: 52px; padding: 0 1.25rem; border-bottom: 1px solid var(--line); background: #FFFFFF; }
+.notebook-bar a { color: var(--ink); text-decoration: none; font-weight: bold; white-space: nowrap; }
+.notebook-bar a:hover { color: var(--main); }
+.notebook-bar span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notebook-frame { display: block; width: 100%; height: calc(100vh - 53px); border: 0; }
+
+/* Intro and Team Notebooks pages: a blue title band, then white and tinted sections of cards */
+.intro-wrap { max-width: 1040px; margin: 0 auto; padding: 0 2rem; }
+.intro-hero { background: linear-gradient(135deg, #1F3A80, var(--main) 60%, #4A6BC0); color: #FFFFFF; padding: 4.5rem 0 4rem; }
+.intro-hero h1 { font-size: 3.25rem; line-height: 1.1; font-weight: bold; margin: 0 0 0.6rem; max-width: 48rem; color: #FFFFFF; }
+.intro-hero p { max-width: 44rem; }
+.intro-hero a:not(.btn) { color: #FFFFFF; }
+.intro-sub { display: block; font-size: 1.2rem; opacity: 0.85; }
+.intro-hero .btn { font-weight: bold; padding: 0.7rem 1.4rem; border-radius: 8px; margin-right: 0.5rem; }
+.intro-btn-light { background: #FFFFFF; color: var(--main); border: 2px solid #FFFFFF; }
+.intro-btn-light:hover { background: var(--main-bg); color: var(--main); }
+.intro-btn-ghost { background: transparent; color: #FFFFFF; border: 2px solid rgba(255, 255, 255, 0.7); }
+.intro-btn-ghost:hover { background: rgba(255, 255, 255, 0.12); color: #FFFFFF; }
+.intro-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.1rem; margin-top: 2.5rem; }
+.intro-stat { background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 12px; padding: 1.1rem 1.25rem; }
+.intro-stat p { margin: 0; font-size: 0.95rem; }
+.intro-stat .n { display: block; font-size: 2.5rem; font-weight: bold; line-height: 1.15; }
+.intro-section { padding: 3.5rem 0; }
+.intro-section.alt { background: #F6F8FC; }
+.intro-section h2 { font-size: 1.75rem; font-weight: bold; margin: 0 0 1.1rem; border: 0; }
+.intro-grid3, .intro-grid3 > p { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.intro-grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+/* The contents cards are links in one paragraph, so the paragraph is the grid */
+.intro-grid3 > p { grid-column: 1 / -1; margin: 0; }
+.intro-card { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 1.1rem 1.25rem; background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.06); color: var(--ink); }
+.intro-card p { margin: 0 0 0.5rem; font-size: 0.95rem; }
+a.intro-card { text-decoration: none; transition: border-color 0.15s, box-shadow 0.15s; }
+a.intro-card:hover { border-color: var(--main); box-shadow: 0 4px 12px rgba(31, 58, 128, 0.12); }
+.intro-card .t { display: block; font-weight: bold; color: var(--main); }
+.intro-card .d { display: block; color: var(--muted); font-size: 0.95rem; }
+.intro-card .num { display: flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: 50%;
+  background: var(--main); color: #FFFFFF; font-weight: bold; }
+.intro-card .av { display: flex; align-items: center; justify-content: center; width: 3.5rem; height: 3.5rem; border-radius: 50%;
+  background: var(--main-bg); color: var(--main); font-weight: bold; font-size: 1.25rem; }
+.intro-card .owner { display: inline-block; margin-top: 0.4rem; font-size: 0.75rem; font-weight: bold; letter-spacing: 0.04em;
+  padding: 0.2rem 0.6rem; border-radius: 12px; background: var(--main-bg); color: var(--main); }
+.intro-note { display: block; color: var(--muted); margin-top: 1.1rem; }
+@media (max-width: 900px) {
+  .intro-grid4 { grid-template-columns: repeat(2, 1fr); }
+  .intro-grid3, .intro-grid3 > p { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 600px) {
+  .intro-hero { padding: 2.5rem 0; }
+  .intro-hero h1 { font-size: 2.2rem; }
+  .intro-stats, .intro-grid3, .intro-grid3 > p, .intro-grid4 { grid-template-columns: 1fr; }
+  .intro-hero .btn { margin-bottom: 0.5rem; }
+}
+.intro-hero.slim { padding: 2.5rem 0 2.25rem; }
+.intro-hero.slim h1 { font-size: 2.5rem; margin-top: 0.75rem; }
+/* Quarto pads every child of #quarto-content by 14px at the top; the bands set their own padding */
+#quarto-content > .intro-hero { padding-top: 4.5rem; }
+#quarto-content > .intro-hero.slim { padding-top: 2.5rem; }
+#quarto-content > .intro-section { padding-top: 3.5rem; }
+@media (max-width: 600px) { #quarto-content > .intro-hero { padding-top: 2.5rem; } }
